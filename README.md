@@ -23,27 +23,25 @@ Instrumento que abre una válvula de aguja con un motor de paso y mide el caudal
 
 ## Modelo
 
-Cada corrida entrega los pulsos $N$ de un sensor y el volumen $V$ leído en la probeta. La calibración ajusta una recta por el origen:
+Cada corrida entrega los pulsos *N* de un sensor y el volumen *V* leído en la probeta. La calibración ajusta una recta por el origen:
 
-$$N = k\,V, \qquad k = \frac{\sum_i V_i N_i}{\sum_i V_i^2}$$
+![N = k V; k = suma de V por N sobre suma de V al cuadrado](docs/formulas/calibracion.png)
 
-La incertidumbre de $k$ es la mayor entre la dispersión del ajuste y el límite de lectura de la probeta, con resolución $\delta V$:
+La incertidumbre de *k* es la mayor entre la dispersión del ajuste y el límite de lectura de la probeta, con resolución *δV*:
 
-$$u(k) = \max\left(\sqrt{\frac{\sum_i (N_i - k V_i)^2}{(n-1)\sum_i V_i^2}},\ \frac{k\,\delta V}{\sqrt{12}\,\sqrt{\sum_i V_i^2}}\right)$$
+![u(k) = máximo entre la dispersión del ajuste y el límite de lectura](docs/formulas/incertidumbre.png)
 
-El caudal sale de la frecuencia de pulsos $f$ como $Q = f/k$. Los dos sensores se comparan con
+El caudal *Q* sale de la frecuencia de pulsos *f* como *Q = f / k*. Los dos sensores se comparan con la pendiente *m* y la diferencia *Δ*. El error de cada sensor frente a la probeta es *ε*:
 
-$$Q_{\mathrm{pal}} = m\,Q_{\mathrm{YF}}, \qquad \Delta = 100\,\frac{Q_{\mathrm{pal}} - Q_{\mathrm{YF}}}{Q_{\mathrm{YF}}}, \qquad \varepsilon = 100\,\frac{N/k - V}{V}$$
+![Comparación entre sensores y error frente a la probeta](docs/formulas/comparacion.png)
 
-donde $\varepsilon$ es el error de cada sensor frente a la probeta.
+La posición *p* de la válvula equivale a *n* vueltas y *s* pasos:
 
-La posición $p$ de la válvula, de $0$ a $p_{\max}$, equivale a $n$ vueltas y $s$ pasos:
+![n = n máximo sobre p máximo por p; s = n por pasos por vuelta](docs/formulas/valvula.png)
 
-$$n = \frac{n_{\max}}{p_{\max}}\,p, \qquad s = n\,s_{\mathrm{vuelta}}$$
+El control de caudal corrige la posición cuando el error supera una banda muerta, con ganancia *G* y caudal deseado *Q\**:
 
-El control de caudal corrige la posición cuando el error supera una banda muerta:
-
-$$p_{j+1} = p_j + G\,(Q^{*} - Q_j)$$
+![p siguiente = p actual + G por el error de caudal](docs/formulas/control.png)
 
 ## Instalación
 
