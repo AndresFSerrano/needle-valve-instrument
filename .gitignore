@@ -5,5 +5,3 @@
 __pycache__/
 *.egg-info/
 build/
-guias/conexion/render/
-guias/conexion/herramientas/textura_protoboard.png

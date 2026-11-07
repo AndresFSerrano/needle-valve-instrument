@@ -107,14 +107,12 @@ src/needle_valve_instrument/
   application/         puertos y casos de uso
   infrastructure/      puerto serie, simulador, archivos y arduino-cli
   ui/                  interfaz en PySide6 y PyQtGraph
-guias/conexion/        guía de conexión del sensor de paletas
-guias/rotor/           guía de corte y plantilla del rotor
 tests/                 pruebas automáticas
 ```
 
 Otra placa, motor o sensor se agrega como un adaptador nuevo, sin cambiar la lógica. La presión queda definida como el puerto `PressureSensor`.
 
-Las pruebas se corren con `python -m pytest`. La guía de conexión describe el montaje físico del sensor; el programa vigente es `firmware/instrument`.
+Las pruebas se corren con `python -m pytest`.
 
 ## Estado
 
