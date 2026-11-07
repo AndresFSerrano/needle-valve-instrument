@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+build/
+guias/conexion/render/
+guias/conexion/herramientas/textura_protoboard.png
