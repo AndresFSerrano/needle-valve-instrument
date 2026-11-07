@@ -1,16 +1,19 @@
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from needle_valve_instrument.domain.flow_rate import flow_ml_s
 from needle_valve_instrument.domain.settings import FlowChannel
-from needle_valve_instrument.ui.formatting import decimal
+from needle_valve_instrument.ui.math_label import MathLabel, math_number
 from needle_valve_instrument.ui.theme import PADDLE_COLOR, REFERENCE_COLOR, TEXT_MUTED
 from needle_valve_instrument.ui.widgets import Card
 
 CHANNEL_COLORS = {FlowChannel.REFERENCE: REFERENCE_COLOR, FlowChannel.PADDLE: PADDLE_COLOR}
-EMPTY = "—"
+SLOPE_SYMBOLS = {FlowChannel.REFERENCE: r"k_{\mathrm{YF}}", FlowChannel.PADDLE: r"k_{\mathrm{pal}}"}
+CALIBRATION_MODEL = r"N = k\,V"
+COMPARISON_MODEL = r"Q_{\mathrm{pal}} = m\,Q_{\mathrm{YF}}"
+NO_VALUE = r"\cdots"
 
 
 def _plot(title, bottom, left):
@@ -35,11 +38,17 @@ def _panel(plot, footer):
     return card
 
 
-def _muted_label():
-    label = QLabel("")
-    label.setObjectName("muted")
-    label.setWordWrap(True)
-    return label
+def _stack(labels):
+    stack = QVBoxLayout()
+    stack.setSpacing(1)
+    for label in labels:
+        stack.addWidget(label)
+    return stack
+
+
+def _with_uncertainty(value, uncertainty, digits):
+    text = math_number(value, digits)
+    return text if uncertainty is None else rf"{text} \pm {math_number(uncertainty, digits)}"
 
 
 class CalibrationPlot(QWidget):
@@ -51,11 +60,12 @@ class CalibrationPlot(QWidget):
         self.lines = {
             channel: self.plot.plot(pen=pg.mkPen(color, width=1.5)) for channel, color in CHANNEL_COLORS.items()
         }
-        self.fit_label = _muted_label()
+        self.model_label = MathLabel(CALIBRATION_MODEL)
+        self.fit_labels = {channel: MathLabel() for channel in CHANNEL_COLORS}
         self.save_button = QPushButton("Guardar")
         self.save_button.clicked.connect(self._save)
         footer = QHBoxLayout()
-        footer.addWidget(self.fit_label, 1)
+        footer.addLayout(_stack([self.model_label, *self.fit_labels.values()]), 1)
         footer.addWidget(self.save_button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -68,17 +78,19 @@ class CalibrationPlot(QWidget):
         self.refresh()
 
     def refresh(self):
-        self.fit_label.setText(" · ".join(self._channel_text(channel) for channel in CHANNEL_COLORS))
-        for channel in CHANNEL_COLORS:
+        for channel, label in self.fit_labels.items():
+            label.show_math(self._channel_expression(channel))
             self._show_channel(channel)
 
-    def _channel_text(self, channel):
-        name = "YF" if channel is FlowChannel.REFERENCE else "Pal."
+    def _channel_expression(self, channel):
+        symbol = SLOPE_SYMBOLS[channel]
         fit = self.controller.calibration_fit(channel)
-        if fit is None:
-            saved = self.controller.settings.calibration.for_channel(channel)
-            return f"{name} {EMPTY}" if saved is None else f"{name} {decimal(saved.pulses_per_ml, 2)}"
-        return f"{name} {decimal(fit.pulses_per_ml, 2)} ± {decimal(fit.uncertainty, 2)}"
+        if fit is not None:
+            return rf"{symbol} = {_with_uncertainty(fit.pulses_per_ml, fit.uncertainty, 2)}"
+        saved = self.controller.settings.calibration.for_channel(channel)
+        if saved is None:
+            return rf"{symbol} = {NO_VALUE}"
+        return rf"{symbol} = {_with_uncertainty(saved.pulses_per_ml, saved.uncertainty, 2)}"
 
     def _show_channel(self, channel):
         points = self.controller.calibration_points(channel)
@@ -102,9 +114,11 @@ class ComparisonPlot(QWidget):
         self.plot = _plot("Paletas frente al YF-S401", "YF-S401", "Paletas")
         self.identity = self.plot.plot(pen=pg.mkPen(TEXT_MUTED, width=1.5, style=Qt.PenStyle.DashLine))
         self.points = _scatter(self.plot, PADDLE_COLOR)
-        self.summary = _muted_label()
+        self.model_label = MathLabel(COMPARISON_MODEL)
+        self.slope_label = MathLabel()
+        self.statistics_label = MathLabel()
         footer = QHBoxLayout()
-        footer.addWidget(self.summary, 1)
+        footer.addLayout(_stack([self.model_label, self.slope_label, self.statistics_label]), 1)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(_panel(self.plot, footer))
@@ -123,14 +137,21 @@ class ComparisonPlot(QWidget):
         limit = max([*references, *paddles], default=0.0)
         slope = 1.0 if comparison.in_flow_units else (comparison.slope or 0.0)
         self.identity.setData([0, limit], [0, slope * limit])
-        self.summary.setText(self._summary_text(comparison))
+        self.slope_label.show_math(self._slope_expression(comparison))
+        self.statistics_label.show_math(self._statistics_expression(comparison))
 
-    def _summary_text(self, comparison):
-        slope = EMPTY if comparison.slope is None else decimal(comparison.slope, 3)
-        correlation = EMPTY if comparison.correlation is None else decimal(comparison.correlation, 4)
-        difference = comparison.mean_difference_percent
-        spread = "" if difference is None else f" · dif. {decimal(difference, 1)} %"
-        return f"Pendiente {slope} · r {correlation}{spread}"
+    def _slope_expression(self, comparison):
+        if comparison.slope is None:
+            return rf"m = {NO_VALUE}"
+        return rf"m = {_with_uncertainty(comparison.slope, comparison.slope_uncertainty, 3)}"
+
+    def _statistics_expression(self, comparison):
+        correlation = NO_VALUE if comparison.correlation is None else math_number(comparison.correlation, 4)
+        expression = rf"r = {correlation}"
+        if comparison.mean_difference_percent is None:
+            return expression
+        difference = math_number(comparison.mean_difference_percent, 1)
+        return rf"{expression},\ \ \overline{{\Delta}} = {difference}\,\%"
 
 
 class ValveCurvePlot(QWidget):
@@ -140,9 +161,12 @@ class ValveCurvePlot(QWidget):
         self.plot = _plot("Curva de la válvula", "Posición", "Caudal")
         self.curves = {channel: self._curve(color) for channel, color in CHANNEL_COLORS.items()}
         self.error_bars = {}
+        self.turns_label = MathLabel()
+        footer = QHBoxLayout()
+        footer.addLayout(_stack([self.turns_label]), 1)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(_panel(self.plot, QHBoxLayout()))
+        layout.addWidget(_panel(self.plot, footer))
         controller.runs_changed.connect(self.refresh)
         controller.settings_changed.connect(self._settings_changed)
         self.refresh()
@@ -154,7 +178,10 @@ class ValveCurvePlot(QWidget):
         self.refresh()
 
     def refresh(self):
-        calibration = self.controller.settings.calibration
+        settings = self.controller.settings
+        valve = settings.valve
+        self.turns_label.show_math(rf"n = \frac{{{math_number(valve.turns, 1)}}}{{{valve.positions}}}\,p")
+        calibration = settings.calibration
         calibrated = all(calibration.for_channel(channel) for channel in CHANNEL_COLORS)
         self.plot.setLabel("left", "Caudal (mL/s)" if calibrated else "Caudal (pulsos/s)")
         for channel in CHANNEL_COLORS:
