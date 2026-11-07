@@ -1,5 +1,9 @@
 .venv/
+.idea/
+.pytest_cache/
+.ruff_cache/
 __pycache__/
+*.egg-info/
 build/
 guias/conexion/render/
 guias/conexion/herramientas/textura_protoboard.png
