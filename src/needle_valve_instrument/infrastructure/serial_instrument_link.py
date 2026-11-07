@@ -1,0 +1,155 @@
+import time
+
+import serial
+
+from needle_valve_instrument.application.ports import InstrumentLink, LinkState
+from needle_valve_instrument.domain.exceptions import LinkError
+from needle_valve_instrument.domain.sample import Sample
+from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind
+from needle_valve_instrument.domain.valve import position_to_steps, steps_to_position
+
+ACTUATOR_CODES = {ActuatorKind.MANUAL: 0, ActuatorKind.STEP_DIR: 1, ActuatorKind.FOUR_PHASE: 2}
+ENCODER_CODES = {EncoderKind.NONE: 0, EncoderKind.QUADRATURE: 1}
+HELLO_PREFIX = "HELLO needle-valve-instrument"
+READY_LINE = "READY"
+SAMPLE_PREFIX = "S "
+SAMPLE_FIELDS = 8
+STATE_MANUAL = 0
+STATE_MOVING = 2
+HANDSHAKE_RETRY_S = 2.5
+HANDSHAKE_TIMEOUT_S = 6.0
+
+
+def configuration_line(settings):
+    pins = settings.pins
+    motor = settings.valve.motor
+    encoder = settings.encoder
+    values = [
+        pins.paddle,
+        pins.reference,
+        pins.beam_channel,
+        pins.threshold_channel,
+        ACTUATOR_CODES[settings.valve.actuator],
+        *motor.pins,
+        motor.step_interval_us,
+        ENCODER_CODES[encoder.kind],
+        encoder.pin_a,
+        encoder.pin_b,
+    ]
+    return "CFG " + " ".join(str(value) for value in values)
+
+
+def parse_sample_line(line, settings):
+    if not line.startswith(SAMPLE_PREFIX):
+        return None
+    fields = line[len(SAMPLE_PREFIX) :].split()
+    if len(fields) != SAMPLE_FIELDS:
+        return None
+    try:
+        t_ms, beam, threshold, paddle, reference, steps, state, counts = (int(field) for field in fields)
+    except ValueError:
+        return None
+    encoder_counts = None if settings.encoder.kind is EncoderKind.NONE else counts
+    if state == STATE_MANUAL:
+        return Sample(t_ms, beam, threshold, paddle, reference, encoder_counts=encoder_counts)
+    position = steps_to_position(steps, settings.valve)
+    return Sample(t_ms, beam, threshold, paddle, reference, position, state == STATE_MOVING, steps, encoder_counts)
+
+
+class SerialInstrumentLink(InstrumentLink):
+    def __init__(self, serial_factory=serial.Serial, clock=time.monotonic):
+        self.serial_factory = serial_factory
+        self.clock = clock
+        self.connection = None
+        self.settings = None
+        self.buffer = b""
+        self.opened_at = 0.0
+        self.retried = False
+        self._state = LinkState.DISCONNECTED
+
+    @property
+    def state(self):
+        return self._state
+
+    @property
+    def supports_valve_motion(self):
+        return self.settings is not None and self.settings.valve.actuator is not ActuatorKind.MANUAL
+
+    def open(self, settings):
+        self.settings = settings
+        self.buffer = b""
+        self.retried = False
+        try:
+            self.connection = self.serial_factory(settings.board.port, settings.board.baud, timeout=0)
+        except (serial.SerialException, OSError, ValueError) as error:
+            self._state = LinkState.DISCONNECTED
+            raise LinkError(settings.board.port) from error
+        self.opened_at = self.clock()
+        self._state = LinkState.CONNECTING
+
+    def close(self):
+        if self.connection is not None:
+            self.connection.close()
+        self.connection = None
+        self._state = LinkState.DISCONNECTED
+
+    def poll(self):
+        if self.connection is None:
+            return []
+        try:
+            lines = self._read_lines()
+            samples = [sample for sample in (self._handle_line(line) for line in lines) if sample is not None]
+            self._check_handshake()
+        except (serial.SerialException, OSError):
+            self.close()
+            self._state = LinkState.LOST
+            return []
+        return samples
+
+    def reset_counters(self):
+        self._send("RST")
+
+    def move_valve(self, position):
+        self._send(f"MOV {position_to_steps(position, self.settings.valve)}")
+
+    def jog_motor(self, steps):
+        self._send(f"JOG {steps}")
+
+    def set_step_interval(self, interval_us):
+        self._send(f"SPD {interval_us}")
+
+    def stop_valve(self):
+        self._send("STP")
+
+    def zero_valve(self):
+        self._send("ZER")
+
+    def _read_lines(self):
+        waiting = self.connection.in_waiting
+        if waiting:
+            self.buffer += self.connection.read(waiting)
+        *lines, self.buffer = self.buffer.split(b"\n")
+        return [line.decode("ascii", errors="ignore").strip() for line in lines]
+
+    def _handle_line(self, line):
+        if line.startswith(HELLO_PREFIX):
+            self._send(configuration_line(self.settings))
+        elif line == READY_LINE:
+            self._state = LinkState.READY
+        else:
+            return parse_sample_line(line, self.settings)
+        return None
+
+    def _check_handshake(self):
+        if self._state not in (LinkState.CONNECTING, LinkState.NO_RESPONSE):
+            return
+        elapsed = self.clock() - self.opened_at
+        if elapsed > HANDSHAKE_RETRY_S and not self.retried:
+            self.retried = True
+            self._send("WHO?")
+        if elapsed > HANDSHAKE_TIMEOUT_S:
+            self._state = LinkState.NO_RESPONSE
+
+    def _send(self, line):
+        if self.connection is not None:
+            self.connection.write(f"{line}\n".encode("ascii"))
