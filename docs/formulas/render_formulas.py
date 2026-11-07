@@ -5,10 +5,10 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 OUTPUT = Path(__file__).resolve().parent
-DPI = 200
-FONT_SIZE = 15
-LINE_HEIGHT_IN = 0.62
-LINE_HEIGHTS_IN = {"incertidumbre": 0.95, "calibracion": 0.8}
+DPI = 150
+FONT_SIZE = 14
+LINE_HEIGHT_IN = 0.5
+LINE_HEIGHTS_IN = {"incertidumbre": 0.72, "calibracion": 0.62, "comparacion": 0.55}
 FIGURE_WIDTH_IN = 6.0
 STYLE = {"mathtext.fontset": "cm", "savefig.facecolor": "white"}
 EQUATIONS = {
