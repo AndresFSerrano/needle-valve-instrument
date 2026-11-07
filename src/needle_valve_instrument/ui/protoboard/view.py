@@ -1,0 +1,157 @@
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPathStroker, QPen
+from PySide6.QtWidgets import QWidget
+
+from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind
+from needle_valve_instrument.domain.wiring import WireRole
+from needle_valve_instrument.ui.protoboard.geometry import CANVAS_HEIGHT, CANVAS_WIDTH
+from needle_valve_instrument.ui.protoboard.parts import (
+    draw_arduino,
+    draw_board_components,
+    draw_breadboard,
+    draw_driver,
+    draw_encoder,
+    draw_flow_sensor,
+    draw_motor,
+    draw_paddle_sensor,
+    draw_panel,
+    draw_supply,
+)
+from needle_valve_instrument.ui.protoboard.routes import rounded_path, wire_route
+
+ROLE_COLORS = {
+    WireRole.POWER: "#e23b3b",
+    WireRole.GROUND: "#26292e",
+    WireRole.CURSOR: "#f28c28",
+    WireRole.THRESHOLD: "#3aa655",
+    WireRole.BEAM: "#1fb6c9",
+    WireRole.RECEIVER: "#8c5a42",
+    WireRole.PADDLE: "#2f78c4",
+    WireRole.LED: "#9467bd",
+    WireRole.REFERENCE: "#e0b000",
+    WireRole.MOTOR: "#d9539c",
+    WireRole.ENCODER: "#6f4bd8",
+}
+DIM_ALPHA = 42
+WIRE_WIDTH = 4.6
+SELECTED_WIDTH = 6.6
+CAP_RADIUS = 9.5
+PICK_WIDTH = 14.0
+
+
+def role_color(role):
+    return QColor(ROLE_COLORS[role])
+
+
+class ProtoboardView(QWidget):
+    wire_clicked = Signal(int)
+
+    def __init__(self, board_name="Arduino Uno", parent=None):
+        super().__init__(parent)
+        self.plan = None
+        self.board_name = board_name
+        self.highlighted = None
+        self.paths = {}
+        self.wire_clicked.connect(self.highlight)
+        self.setMinimumSize(300, 200)
+
+    def show_plan(self, plan, board_name):
+        self.plan = plan
+        self.board_name = board_name
+        self.paths = {wire.number: rounded_path(wire_route(wire, plan.actuator)) for wire in plan.wires}
+        self.update()
+
+    def highlight(self, number):
+        self.highlighted = number
+        self.update()
+
+    def mousePressEvent(self, event):
+        number = self._wire_at(event.position())
+        if number is not None:
+            self.wire_clicked.emit(number)
+
+    def paintEvent(self, _event):
+        if self.plan is None:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        scale, dx, dy = self._transform()
+        painter.translate(dx, dy)
+        painter.scale(scale, scale)
+        self._draw_parts(painter)
+        self._draw_wires(painter)
+
+    def _transform(self):
+        scale = min(self.width() / CANVAS_WIDTH, self.height() / CANVAS_HEIGHT)
+        dx = (self.width() - CANVAS_WIDTH * scale) / 2
+        dy = (self.height() - CANVAS_HEIGHT * scale) / 2
+        return scale, dx, dy
+
+    def _wire_at(self, position):
+        scale, dx, dy = self._transform()
+        point = QPointF((position.x() - dx) / scale, (position.y() - dy) / scale)
+        stroker = QPainterPathStroker()
+        stroker.setWidth(PICK_WIDTH)
+        for number, path in reversed(self.paths.items()):
+            if stroker.createStroke(path).contains(point):
+                return number
+        return None
+
+    def _draw_parts(self, painter):
+        draw_panel(painter, QRectF(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT))
+        draw_breadboard(painter)
+        draw_board_components(painter)
+        draw_arduino(painter, self.board_name)
+        draw_paddle_sensor(painter)
+        draw_flow_sensor(painter)
+        if self.plan.actuator is not ActuatorKind.MANUAL:
+            draw_driver(painter, self.plan.actuator)
+            draw_motor(painter, self.plan.actuator)
+            draw_supply(painter)
+        if self.plan.encoder is not EncoderKind.NONE:
+            draw_encoder(painter)
+
+    def _draw_wires(self, painter):
+        for wire in sorted(self.plan.wires, key=self._draw_order):
+            self._draw_wire(painter, wire)
+
+    def _draw_order(self, wire):
+        return wire.number == self.highlighted
+
+    def _draw_wire(self, painter, wire):
+        path = self.paths[wire.number]
+        selected = wire.number == self.highlighted
+        dimmed = self.highlighted is not None and not selected
+        color = role_color(wire.role)
+        width = SELECTED_WIDTH if selected else WIRE_WIDTH
+        self._stroke(painter, path, self._with_alpha(color.darker(160), dimmed), width + 1.6)
+        self._stroke(painter, path, self._with_alpha(color, dimmed), width)
+        shine = QColor(255, 255, 255, 18 if dimmed else 80)
+        self._stroke(painter, path, shine, 1.3)
+        self._draw_cap(painter, path.pointAtPercent(0.0), wire.number, color, dimmed)
+        self._draw_cap(painter, path.pointAtPercent(1.0), wire.number, color, dimmed)
+
+    def _stroke(self, painter, path, color, width):
+        pen = QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
+
+    def _with_alpha(self, color, dimmed):
+        adjusted = QColor(color)
+        if dimmed:
+            adjusted.setAlpha(DIM_ALPHA)
+        return adjusted
+
+    def _draw_cap(self, painter, center, number, color, dimmed):
+        painter.setPen(QPen(self._with_alpha(color, dimmed), 2.2))
+        painter.setBrush(QBrush(self._with_alpha(QColor("#ffffff"), dimmed)))
+        painter.drawEllipse(center, CAP_RADIUS, CAP_RADIUS)
+        font = QFont()
+        font.setPixelSize(11)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(self._with_alpha(QColor("#15181c"), dimmed))
+        rect = QRectF(center.x() - CAP_RADIUS, center.y() - CAP_RADIUS, 2 * CAP_RADIUS, 2 * CAP_RADIUS)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(number))

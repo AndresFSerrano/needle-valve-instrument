@@ -1,0 +1,336 @@
+from dataclasses import replace
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from needle_valve_instrument.domain.exceptions import InvalidSettingsError
+from needle_valve_instrument.domain.settings import (
+    BOARD_PROFILES,
+    SIMULATOR_PORT,
+    ActuatorKind,
+    BoardSettings,
+    EncoderKind,
+    EncoderSettings,
+    MeasurementSettings,
+    MotorSettings,
+    PinSettings,
+    StorageSettings,
+    ValveSettings,
+)
+from needle_valve_instrument.ui.widgets import ChannelSelector
+
+ACTUATOR_NAMES = {
+    ActuatorKind.FOUR_PHASE: "Motor de paso · 4 fases",
+    ActuatorKind.STEP_DIR: "Motor de paso · STEP/DIR",
+    ActuatorKind.MANUAL: "A mano",
+}
+ACTUATOR_TIPS = {
+    ActuatorKind.STEP_DIR: "A4988, DRV8825",
+    ActuatorKind.FOUR_PHASE: "ULN2003, 28BYJ-48",
+}
+ENCODER_NAMES = {EncoderKind.QUADRATURE: "Cuadratura A/B", EncoderKind.NONE: "Sin encoder"}
+PIN_LABELS = {
+    ActuatorKind.STEP_DIR: ("STEP", "DIR", "ENABLE", ""),
+    ActuatorKind.FOUR_PHASE: ("IN1", "IN2", "IN3", "IN4"),
+}
+COMBO_CONTENT_LENGTH = 16
+SAVED_TEXT = "Guardado"
+PANEL_WIDTH = 410
+
+
+def _int_spin(minimum, maximum):
+    spin = QSpinBox()
+    spin.setRange(minimum, maximum)
+    return spin
+
+
+def _compact_combo():
+    combo = QComboBox()
+    combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    combo.setMinimumContentsLength(COMBO_CONTENT_LENGTH)
+    return combo
+
+
+class SettingsPanel(QWidget):
+    def __init__(self, controller, parent=None):
+        super().__init__(parent)
+        self.controller = controller
+        self.setFixedWidth(PANEL_WIDTH)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(10)
+        layout.addWidget(self._build_board_group())
+        layout.addWidget(self._build_sensor_group())
+        layout.addWidget(self._build_valve_group())
+        layout.addWidget(self._build_encoder_group())
+        layout.addWidget(self._build_measurement_group())
+        layout.addWidget(self._build_storage_group())
+        layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(content)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 10)
+        root.setSpacing(8)
+        root.addWidget(scroll, 1)
+        root.addLayout(self._build_actions())
+        controller.settings_changed.connect(self.show_settings)
+        self.show_settings(controller.settings)
+
+    def _build_board_group(self):
+        group = QGroupBox("Placa")
+        form = QFormLayout(group)
+        self.board = _compact_combo()
+        for profile in BOARD_PROFILES:
+            self.board.addItem(profile.name, profile.fqbn)
+        self.port = _compact_combo()
+        self.port.setEditable(True)
+        refresh_button = QPushButton("Buscar")
+        refresh_button.clicked.connect(self.refresh_ports)
+        port_row = QHBoxLayout()
+        port_row.addWidget(self.port, 1)
+        port_row.addWidget(refresh_button)
+        self.baud = _int_spin(1200, 2000000)
+        form.addRow("Modelo", self.board)
+        form.addRow("Puerto", port_row)
+        form.addRow("Velocidad", self.baud)
+        return group
+
+    def _build_sensor_group(self):
+        group = QGroupBox("Sensores")
+        form = QFormLayout(group)
+        self.paddle_pin = _int_spin(0, 53)
+        self.reference_pin = _int_spin(0, 53)
+        self.beam_channel = _int_spin(0, 15)
+        self.beam_channel.setPrefix("A")
+        self.threshold_channel = _int_spin(0, 15)
+        self.threshold_channel.setPrefix("A")
+        form.addRow("Pin de las paletas", self.paddle_pin)
+        form.addRow("Pin del YF-S401", self.reference_pin)
+        form.addRow("Receptor infrarrojo", self.beam_channel)
+        form.addRow("Trimmer", self.threshold_channel)
+        return group
+
+    def _build_valve_group(self):
+        group = QGroupBox("Motor y válvula")
+        form = QFormLayout(group)
+        self.actuator = _compact_combo()
+        for kind, name in ACTUATOR_NAMES.items():
+            self.actuator.addItem(name, kind)
+            index = self.actuator.count() - 1
+            self.actuator.setItemData(index, ACTUATOR_TIPS.get(kind, ""), Qt.ItemDataRole.ToolTipRole)
+        self.actuator.currentIndexChanged.connect(self._actuator_changed)
+        self.turns = QDoubleSpinBox()
+        self.turns.setRange(0.1, 50)
+        self.turns.setSingleStep(0.5)
+        self.positions = _int_spin(2, 1000)
+        self.steps_per_revolution = _int_spin(1, 100000)
+        self.microsteps = _int_spin(1, 256)
+        self.inverted = QCheckBox("Invertir giro")
+        form.addRow("Accionamiento", self.actuator)
+        form.addRow("Vueltas de recorrido", self.turns)
+        form.addRow("Posiciones", self.positions)
+        form.addRow("Pasos por vuelta", self.steps_per_revolution)
+        form.addRow("Micropasos", self.microsteps)
+        form.addRow("", self.inverted)
+        self.motor_pins = [_int_spin(0, 53) for _ in range(4)]
+        self.motor_pin_labels = [QLabel() for _ in range(4)]
+        for label, spin in zip(self.motor_pin_labels, self.motor_pins, strict=True):
+            form.addRow(label, spin)
+        self.valve_form = form
+        return group
+
+    def _build_encoder_group(self):
+        group = QGroupBox("Encoder")
+        form = QFormLayout(group)
+        self.encoder_kind = _compact_combo()
+        for kind, name in ENCODER_NAMES.items():
+            self.encoder_kind.addItem(name, kind)
+        self.encoder_a = _int_spin(0, 53)
+        self.encoder_b = _int_spin(0, 53)
+        self.encoder_counts = _int_spin(1, 1000000)
+        self.encoder_inverted = QCheckBox("Invertir sentido")
+        form.addRow("Tipo", self.encoder_kind)
+        form.addRow("Pin A", self.encoder_a)
+        form.addRow("Pin B", self.encoder_b)
+        form.addRow("Cuentas por vuelta", self.encoder_counts)
+        form.addRow("", self.encoder_inverted)
+        return group
+
+    def _build_measurement_group(self):
+        group = QGroupBox("Medición")
+        form = QFormLayout(group)
+        self.run_channel = ChannelSelector()
+        self.run_quiet = _int_spin(200, 60000)
+        self.run_quiet.setSuffix(" ms")
+        self.min_pulses = _int_spin(1, 100000)
+        self.rate_window = _int_spin(200, 60000)
+        self.rate_window.setSuffix(" ms")
+        self.volume_resolution = QDoubleSpinBox()
+        self.volume_resolution.setRange(0.01, 100)
+        self.volume_resolution.setSuffix(" mL")
+        form.addRow("Sensor de la corrida", self.run_channel)
+        form.addRow("Silencio de cierre", self.run_quiet)
+        form.addRow("Pulsos mínimos", self.min_pulses)
+        form.addRow("Ventana del caudal", self.rate_window)
+        form.addRow("Lectura de la probeta", self.volume_resolution)
+        return group
+
+    def _build_storage_group(self):
+        group = QGroupBox("Archivos")
+        form = QFormLayout(group)
+        self.data_directory = QLineEdit()
+        browse_button = QPushButton("Elegir")
+        browse_button.clicked.connect(self._browse_data_directory)
+        data_row = QHBoxLayout()
+        data_row.addWidget(self.data_directory, 1)
+        data_row.addWidget(browse_button)
+        self.arduino_cli = QLineEdit()
+        form.addRow("Carpeta de datos", data_row)
+        form.addRow("arduino-cli", self.arduino_cli)
+        return group
+
+    def _build_actions(self):
+        row = QHBoxLayout()
+        row.setContentsMargins(10, 0, 10, 0)
+        self.feedback = QLabel("")
+        self.feedback.setWordWrap(True)
+        save_button = QPushButton("Guardar")
+        save_button.setObjectName("primary")
+        save_button.clicked.connect(self._save)
+        row.addWidget(self.feedback, 1)
+        row.addWidget(save_button)
+        return row
+
+    def show_settings(self, settings):
+        self.board.setCurrentIndex(self.board.findData(settings.board.fqbn))
+        self.refresh_ports()
+        self.port.setCurrentText(settings.board.port)
+        self.baud.setValue(settings.board.baud)
+        self.paddle_pin.setValue(settings.pins.paddle)
+        self.reference_pin.setValue(settings.pins.reference)
+        self.beam_channel.setValue(settings.pins.beam_channel)
+        self.threshold_channel.setValue(settings.pins.threshold_channel)
+        valve = settings.valve
+        self.actuator.setCurrentIndex(self.actuator.findData(valve.actuator))
+        self.turns.setValue(valve.turns)
+        self.positions.setValue(valve.positions)
+        self.steps_per_revolution.setValue(valve.motor.steps_per_revolution)
+        self.microsteps.setValue(valve.motor.microsteps)
+        self.inverted.setChecked(valve.motor.inverted)
+        for spin, pin in zip(self.motor_pins, valve.motor.pins, strict=True):
+            spin.setValue(pin)
+        encoder = settings.encoder
+        self.encoder_kind.setCurrentIndex(self.encoder_kind.findData(encoder.kind))
+        self.encoder_a.setValue(encoder.pin_a)
+        self.encoder_b.setValue(encoder.pin_b)
+        self.encoder_counts.setValue(encoder.counts_per_turn)
+        self.encoder_inverted.setChecked(encoder.inverted)
+        measurement = settings.measurement
+        self.run_channel.select(measurement.run_channel)
+        self.run_quiet.setValue(measurement.run_quiet_ms)
+        self.min_pulses.setValue(measurement.min_run_pulses)
+        self.rate_window.setValue(measurement.rate_window_ms)
+        self.volume_resolution.setValue(measurement.volume_resolution_ml)
+        self.data_directory.setText(settings.storage.data_directory)
+        self.arduino_cli.setText(settings.storage.arduino_cli_path)
+        self._actuator_changed()
+
+    def refresh_ports(self):
+        current = self.port.currentText()
+        self.port.clear()
+        for port in self.controller.ports():
+            self.port.addItem(port.device)
+        self.port.addItem(SIMULATOR_PORT)
+        self.port.setCurrentText(current)
+
+    def _actuator_changed(self):
+        kind = self.actuator.currentData()
+        labels = PIN_LABELS.get(kind, ("", "", "", ""))
+        for label, spin, text in zip(self.motor_pin_labels, self.motor_pins, labels, strict=True):
+            label.setText(f"Pin {text}" if text else "")
+            self.valve_form.setRowVisible(spin, bool(text))
+
+    def _browse_data_directory(self):
+        directory = QFileDialog.getExistingDirectory(self, "Carpeta de datos", self.data_directory.text())
+        if directory:
+            self.data_directory.setText(directory)
+
+    def form_settings(self):
+        current = self.controller.settings
+        board = BoardSettings(self.board.currentData(), self.port.currentText().strip(), self.baud.value())
+        pins = PinSettings(
+            self.paddle_pin.value(),
+            self.reference_pin.value(),
+            self.beam_channel.value(),
+            self.threshold_channel.value(),
+        )
+        motor = MotorSettings(
+            tuple(spin.value() for spin in self.motor_pins),
+            self.steps_per_revolution.value(),
+            self.microsteps.value(),
+            current.valve.motor.step_interval_us,
+            self.inverted.isChecked(),
+        )
+        valve = ValveSettings(
+            self.actuator.currentData(),
+            self.turns.value(),
+            self.positions.value(),
+            current.valve.sweep_dwell_s,
+            motor,
+        )
+        encoder = EncoderSettings(
+            self.encoder_kind.currentData(),
+            self.encoder_a.value(),
+            self.encoder_b.value(),
+            self.encoder_counts.value(),
+            self.encoder_inverted.isChecked(),
+        )
+        measurement = MeasurementSettings(
+            self.run_channel.channel(),
+            self.run_quiet.value(),
+            self.min_pulses.value(),
+            self.rate_window.value(),
+            self.volume_resolution.value(),
+        )
+        storage = StorageSettings(self.data_directory.text().strip(), self.arduino_cli.text().strip())
+        return replace(
+            current,
+            board=board,
+            pins=pins,
+            valve=valve,
+            encoder=encoder,
+            measurement=measurement,
+            storage=storage,
+        )
+
+    def _save(self):
+        try:
+            self.controller.apply_settings(self.form_settings())
+        except InvalidSettingsError as error:
+            self._show_feedback(str(error), "issue")
+            return
+        self._show_feedback(SAVED_TEXT, "success")
+
+    def _show_feedback(self, text, style):
+        self.feedback.setObjectName(style)
+        self.feedback.style().unpolish(self.feedback)
+        self.feedback.style().polish(self.feedback)
+        self.feedback.setText(text)
