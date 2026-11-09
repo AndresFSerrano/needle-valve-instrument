@@ -91,6 +91,8 @@ La aplicación funciona aunque falte alguna parte del montaje y tiene tres pesta
 8. La gráfica en vivo usa la hora del computador y marca el inicio y el fin de cada toma. **Detener gráfica** muestra todo lo medido, hasta unas cuatro horas, sin dejar de medir.
 9. **Tomar datos** guarda la toma en `datos/`.
 
+La calibración y el montaje se guardan en `config/instrument.json`, que va en el repositorio, así que cada commit los lleva a los demás computadores. El puerto, la ruta de arduino-cli, el fluido y las unidades quedan en cada computador.
+
 El puerto `simulador` permite usar la aplicación sin hardware. Da un caudal continuo que sigue la apertura de la válvula, y la pantalla lo marca como **Simulado**.
 
 Cada toma genera tres archivos: `muestras_<fecha>.csv`, `corridas_<fecha>.csv`, con el fluido y el uso de cada corrida, y `configuracion_<fecha>.json`, con la configuración usada. Estos archivos guardan siempre mL y segundos. Los del simulador llevan además el prefijo `simulado_`.
@@ -117,6 +119,7 @@ La placa responde cada 100 ms con `S <t_ms> <a0> <a1> <paletas> <yf> <pasos> <es
 ## Estructura
 
 ```
+config/                calibración y montaje compartidos
 firmware/instrument/   programa del Arduino
 src/needle_valve_instrument/
   domain/              reglas de calibración, comparación, válvula y cableado
