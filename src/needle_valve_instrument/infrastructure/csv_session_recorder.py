@@ -4,7 +4,9 @@ from datetime import datetime
 from pathlib import Path
 
 from needle_valve_instrument.application.ports import SessionRecorder
+from needle_valve_instrument.domain.settings import SIMULATOR_PORT
 from needle_valve_instrument.infrastructure.json_settings_store import settings_to_dict
+from needle_valve_instrument.infrastructure.table_export import export_table
 
 SAMPLE_COLUMNS = [
     "host_time",
@@ -19,7 +21,18 @@ SAMPLE_COLUMNS = [
     "paddle_hz",
     "yf_hz",
 ]
-RUN_COLUMNS = ["run", "started_ms", "duration_s", "paddle_pulses", "yf_pulses", "valve_position", "volume_ml"]
+RUN_COLUMNS = [
+    "run",
+    "started_ms",
+    "duration_s",
+    "paddle_pulses",
+    "yf_pulses",
+    "valve_position",
+    "volume_ml",
+    "fluid",
+    "purpose",
+]
+SIMULATED_PREFIX = "simulado_"
 
 
 class CsvSessionRecorder(SessionRecorder):
@@ -36,12 +49,13 @@ class CsvSessionRecorder(SessionRecorder):
         target = Path(directory)
         target.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        prefix = SIMULATED_PREFIX if settings.board.port == SIMULATOR_PORT else ""
         frozen = json.dumps(settings_to_dict(settings), indent=2)
-        (target / f"configuracion_{stamp}.json").write_text(frozen, encoding="utf-8")
-        self.samples_file = open(target / f"muestras_{stamp}.csv", "w", newline="", encoding="utf-8")
+        (target / f"{prefix}configuracion_{stamp}.json").write_text(frozen, encoding="utf-8")
+        self.samples_file = open(target / f"{prefix}muestras_{stamp}.csv", "w", newline="", encoding="utf-8")
         self.samples_writer = csv.writer(self.samples_file)
         self.samples_writer.writerow(SAMPLE_COLUMNS)
-        self.runs_path = target / f"corridas_{stamp}.csv"
+        self.runs_path = target / f"{prefix}corridas_{stamp}.csv"
 
     def stop(self):
         if self.samples_file is not None:
@@ -87,5 +101,10 @@ class CsvSessionRecorder(SessionRecorder):
                         run.reference_pulses,
                         run.valve_position,
                         run.volume_ml,
+                        run.fluid.value,
+                        run.purpose.value,
                     ]
                 )
+
+    def export_table(self, path, headers, rows, delimiter):
+        export_table(path, headers, rows, delimiter)

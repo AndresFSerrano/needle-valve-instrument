@@ -5,16 +5,16 @@ import serial
 from needle_valve_instrument.application.ports import InstrumentLink, LinkState
 from needle_valve_instrument.domain.exceptions import LinkError
 from needle_valve_instrument.domain.sample import Sample
-from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind
+from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind, has_valve
 from needle_valve_instrument.domain.valve import position_to_steps, steps_to_position
 
-ACTUATOR_CODES = {ActuatorKind.MANUAL: 0, ActuatorKind.STEP_DIR: 1, ActuatorKind.FOUR_PHASE: 2}
-ENCODER_CODES = {EncoderKind.NONE: 0, EncoderKind.QUADRATURE: 1}
+ACTUATOR_CODES = {ActuatorKind.NONE: 0, ActuatorKind.STEP_DIR: 1, ActuatorKind.FOUR_PHASE: 2}
+ENCODER_CODES = {EncoderKind.NONE: 0, EncoderKind.QUADRATURE: 1, EncoderKind.SINGLE_CHANNEL: 2}
 HELLO_PREFIX = "HELLO needle-valve-instrument"
 READY_LINE = "READY"
 SAMPLE_PREFIX = "S "
 SAMPLE_FIELDS = 8
-STATE_MANUAL = 0
+STATE_WITHOUT_VALVE = 0
 STATE_MOVING = 2
 HANDSHAKE_RETRY_S = 2.5
 HANDSHAKE_TIMEOUT_S = 6.0
@@ -50,7 +50,7 @@ def parse_sample_line(line, settings):
     except ValueError:
         return None
     encoder_counts = None if settings.encoder.kind is EncoderKind.NONE else counts
-    if state == STATE_MANUAL:
+    if state == STATE_WITHOUT_VALVE:
         return Sample(t_ms, beam, threshold, paddle, reference, encoder_counts=encoder_counts)
     position = steps_to_position(steps, settings.valve)
     return Sample(t_ms, beam, threshold, paddle, reference, position, state == STATE_MOVING, steps, encoder_counts)
@@ -73,7 +73,7 @@ class SerialInstrumentLink(InstrumentLink):
 
     @property
     def supports_valve_motion(self):
-        return self.settings is not None and self.settings.valve.actuator is not ActuatorKind.MANUAL
+        return self.settings is not None and has_valve(self.settings)
 
     def open(self, settings):
         self.settings = settings

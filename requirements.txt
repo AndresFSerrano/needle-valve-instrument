@@ -3,3 +3,6 @@ pyqtgraph>=0.13
 matplotlib>=3.9
 pyserial==3.5
 platformdirs>=4
+openpyxl>=3.1
+numpy>=1.26
+scipy>=1.13

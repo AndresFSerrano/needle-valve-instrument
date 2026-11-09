@@ -3,12 +3,10 @@ import time
 
 from needle_valve_instrument.application.ports import InstrumentLink, LinkState
 from needle_valve_instrument.domain.sample import Sample
-from needle_valve_instrument.domain.settings import EncoderKind
+from needle_valve_instrument.domain.settings import EncoderKind, has_valve
 from needle_valve_instrument.domain.valve import position_to_steps, steps_per_position, turns_at
 
 TICK_MS = 100
-PERIOD_MS = 10000
-FLOWING_MS = 6000
 MAXIMUM_FLOW_ML_S = 25.0
 PADDLE_PULSES_PER_ML = 2.3
 REFERENCE_PULSES_PER_ML = 5.5
@@ -38,7 +36,7 @@ class SimulatedInstrumentLink(InstrumentLink):
 
     @property
     def supports_valve_motion(self):
-        return True
+        return self.settings is not None and has_valve(self.settings)
 
     def open(self, settings):
         self.settings = settings
@@ -83,15 +81,18 @@ class SimulatedInstrumentLink(InstrumentLink):
 
     def _tick(self, t_ms):
         self._advance_valve()
-        flow = self._flow(t_ms)
+        flow = self._flow()
         previous_paddle = int(self.paddle)
         self.paddle += flow * PADDLE_PULSES_PER_ML * TICK_MS / 1000
         self.reference += flow * REFERENCE_PULSES_PER_ML * TICK_MS / 1000
         blocked = int(self.paddle) != previous_paddle
         beam = BEAM_BLOCKED if blocked else BEAM_FREE
+        beam += self.random.randint(-6, 6)
+        if not has_valve(self.settings):
+            return Sample(t_ms, beam, THRESHOLD, int(self.paddle), int(self.reference))
         return Sample(
             t_ms,
-            beam + self.random.randint(-6, 6),
+            beam,
             THRESHOLD,
             int(self.paddle),
             int(self.reference),
@@ -116,8 +117,6 @@ class SimulatedInstrumentLink(InstrumentLink):
         else:
             self.position += step if distance > 0 else -step
 
-    def _flow(self, t_ms):
-        if t_ms % PERIOD_MS >= FLOWING_MS:
-            return 0.0
+    def _flow(self):
         opening = self.position / self.settings.valve.positions
         return MAXIMUM_FLOW_ML_S * opening**1.5 * self.random.uniform(0.97, 1.03)

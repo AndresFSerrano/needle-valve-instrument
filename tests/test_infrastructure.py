@@ -1,20 +1,26 @@
 from dataclasses import replace
 
 import pytest
+from openpyxl import load_workbook
 
 from needle_valve_instrument.application.ports import LinkState
 from needle_valve_instrument.domain.exceptions import LinkError
 from needle_valve_instrument.domain.settings import (
     ActuatorKind,
     BoardSettings,
+    CalibrationRun,
     CalibrationSettings,
     ChannelCalibration,
     EncoderKind,
     EncoderSettings,
     FlowChannel,
+    Fluid,
+    FluidCalibrations,
     InstrumentSettings,
     MeasurementSettings,
     MotorSettings,
+    PinSettings,
+    RunPurpose,
     ValveSettings,
 )
 from needle_valve_instrument.infrastructure.csv_session_recorder import CsvSessionRecorder
@@ -25,6 +31,7 @@ from needle_valve_instrument.infrastructure.serial_instrument_link import (
     parse_sample_line,
 )
 from needle_valve_instrument.infrastructure.simulated_instrument_link import SimulatedInstrumentLink
+from needle_valve_instrument.infrastructure.table_export import export_table
 
 
 class FakeSerial:
@@ -79,11 +86,13 @@ def _factory(connection):
 
 
 def test_configuration_line_carries_pins_and_driver():
-    assert configuration_line(motor_settings()) == "CFG 2 3 0 1 1 8 9 10 11 2441 1 4 5"
-    assert configuration_line(motor_settings(ActuatorKind.MANUAL)).split()[5] == "0"
+    assert configuration_line(motor_settings()) == "CFG 2 3 0 1 1 8 9 10 11 2441 2 4 5"
+    quadrature = replace(motor_settings(), encoder=EncoderSettings(kind=EncoderKind.QUADRATURE))
+    assert configuration_line(quadrature).split()[-3:] == ["1", "4", "5"]
+    assert configuration_line(motor_settings(ActuatorKind.FOUR_PHASE)).split()[5] == "2"
 
 
-def test_parse_manual_sample_has_no_position():
+def test_parse_sample_without_valve_has_no_position():
     no_encoder = InstrumentSettings(encoder=EncoderSettings(kind=EncoderKind.NONE))
     sample = parse_sample_line("S 1000 512 400 7 9 0 0 0", no_encoder)
     assert sample.encoder_counts is None
@@ -157,9 +166,18 @@ def test_motor_sample_keeps_steps():
     assert parse_sample_line("S 1 2 3 4 5 -40 1 7", InstrumentSettings()).motor_steps == -40
 
 
-def test_manual_link_does_not_support_motion():
-    link, _, _ = open_link(motor_settings(ActuatorKind.MANUAL))
-    assert link.supports_valve_motion is False
+def test_open_link_supports_motion():
+    link, _, _ = open_link(motor_settings(ActuatorKind.FOUR_PHASE))
+    assert link.supports_valve_motion is True
+
+
+def test_settings_saved_with_removed_options_fall_back_to_defaults(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"valve": {"actuator": "manual", "turns": 3.0}, "encoder": {"kind": "old"}}', encoding="utf-8")
+    loaded = JsonSettingsStore(path).load()
+    assert loaded.valve.actuator is ActuatorKind.FOUR_PHASE
+    assert loaded.valve.turns == 3.0
+    assert loaded.encoder.kind is EncoderKind.SINGLE_CHANNEL
 
 
 def test_open_failure_raises_link_error():
@@ -185,10 +203,11 @@ def test_lost_port_is_reported():
 
 def test_settings_round_trip(tmp_path):
     store = JsonSettingsStore(tmp_path / "nested" / "settings.json")
+    gas_runs = (CalibrationRun(9, 16.3, 0, 330, 60.0, RunPurpose.TEST),)
     settings = replace(
         motor_settings(ActuatorKind.FOUR_PHASE),
-        measurement=MeasurementSettings(run_channel=FlowChannel.PADDLE),
-        calibration=CalibrationSettings(reference=ChannelCalibration(5.5, 0.1)),
+        measurement=MeasurementSettings(run_channel=FlowChannel.PADDLE, fluid=Fluid.GAS),
+        calibrations=FluidCalibrations(gas=CalibrationSettings(reference=ChannelCalibration(5.5, 0.1, gas_runs))),
     )
     store.save(settings)
     assert store.load() == settings
@@ -219,6 +238,17 @@ def test_recorder_writes_samples_and_rewrites_runs(tmp_path):
     assert '"positions": 7' in frozen.read_text(encoding="utf-8")
 
 
+def test_simulated_recording_is_marked_in_file_names(tmp_path):
+    from needle_valve_instrument.domain.settings import SIMULATOR_PORT
+
+    recorder = CsvSessionRecorder()
+    recorder.start(tmp_path, InstrumentSettings(board=BoardSettings(port=SIMULATOR_PORT)))
+    recorder.record_runs([])
+    recorder.stop()
+    names = sorted(path.name.split("_")[0] for path in tmp_path.iterdir())
+    assert names == ["simulado", "simulado", "simulado"]
+
+
 def test_recorder_is_silent_when_not_recording(tmp_path):
     recorder = CsvSessionRecorder()
     recorder.record_runs([])
@@ -236,3 +266,75 @@ def test_simulator_produces_runs_related_to_valve():
     link.move_valve(10)
     clock.now = 12.0
     assert link.poll()[-1].valve_position == pytest.approx(10)
+
+
+def test_simulator_flow_follows_valve_without_pauses():
+    clock = Clock()
+    link = SimulatedInstrumentLink(clock=clock)
+    link.open(InstrumentSettings())
+    clock.now = 20.0
+    samples = link.poll()
+    per_second = [samples[index + 10].reference_pulses - samples[index].reference_pulses for index in range(0, 190, 10)]
+    assert min(per_second) > 0
+    link.move_valve(0)
+    clock.now = 30.0
+    closed = link.poll()
+    assert closed[-1].reference_pulses == closed[-20].reference_pulses
+
+
+def test_without_motor_the_board_gets_no_actuator_and_the_valve_does_not_move():
+    settings = replace(InstrumentSettings(), valve=ValveSettings(actuator=ActuatorKind.NONE))
+    assert configuration_line(settings).split()[5] == "0"
+    link, _, _ = open_link(settings)
+    assert link.supports_valve_motion is False
+
+
+def test_connected_parts_round_trip_and_empty_calibrations_are_dropped(tmp_path):
+    store = JsonSettingsStore(tmp_path / "settings.json")
+    settings = replace(
+        InstrumentSettings(),
+        pins=PinSettings(paddle_connected=False),
+        valve=ValveSettings(actuator=ActuatorKind.NONE),
+        calibrations=FluidCalibrations(
+            CalibrationSettings(paddle=ChannelCalibration(0.0, 0.0), reference=ChannelCalibration(5.03))
+        ),
+    )
+    store.save(settings)
+    loaded = store.load()
+    assert loaded.pins.paddle_connected is False
+    assert loaded.valve.actuator is ActuatorKind.NONE
+    assert loaded.calibration == CalibrationSettings(reference=ChannelCalibration(5.03))
+    assert loaded.calibrations.gas == CalibrationSettings()
+
+
+def test_simulator_without_valve_sends_samples_without_position():
+    clock = Clock()
+    link = SimulatedInstrumentLink(clock=clock)
+    link.open(replace(InstrumentSettings(), valve=ValveSettings(actuator=ActuatorKind.NONE)))
+    clock.now = 2.0
+    samples = link.poll()
+    assert samples[-1].valve_position is None
+    assert samples[-1].reference_pulses > 0
+    assert link.supports_valve_motion is False
+
+
+def test_old_settings_keep_their_calibration_as_liquid(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"calibration": {"reference": {"pulses_per_ml": 5.03}}}', encoding="utf-8")
+    loaded = JsonSettingsStore(path).load()
+    assert loaded.measurement.fluid is Fluid.LIQUID
+    assert loaded.calibrations.liquid.reference == ChannelCalibration(5.03)
+    assert loaded.calibrations.gas == CalibrationSettings()
+
+
+def test_table_exports_to_csv_with_any_separator_and_to_excel_with_numbers(tmp_path):
+    headers = ["#", "Volumen (mL)", "Uso"]
+    rows = [["9", "60,0", "Calibración"], ["10", "—", "Prueba"]]
+    export_table(tmp_path / "coma.csv", headers, rows, ",")
+    assert (tmp_path / "coma.csv").read_text(encoding="utf-8-sig").splitlines()[1] == "9,60.0,Calibración"
+    export_table(tmp_path / "punto_y_coma.csv", headers, rows, ";")
+    assert (tmp_path / "punto_y_coma.csv").read_text(encoding="utf-8-sig").splitlines()[1] == "9;60,0;Calibración"
+    export_table(tmp_path / "tabla.xlsx", headers, rows, ";")
+    sheet = load_workbook(tmp_path / "tabla.xlsx").active
+    assert [cell.value for cell in sheet[2]] == [9, 60.0, "Calibración"]
+    assert sheet["B3"].value == "—"
