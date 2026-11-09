@@ -100,17 +100,19 @@ class ProtoboardView(QWidget):
 
     def _draw_parts(self, painter):
         draw_panel(painter, QRectF(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT))
-        draw_breadboard(painter)
-        draw_board_components(painter)
+        if self.plan.breadboard:
+            draw_breadboard(painter)
+        if self.plan.paddle:
+            draw_board_components(painter)
+            draw_paddle_sensor(painter)
         draw_arduino(painter, self.board_name)
-        draw_paddle_sensor(painter)
         draw_flow_sensor(painter)
-        if self.plan.actuator is not ActuatorKind.MANUAL:
+        if self.plan.actuator is not ActuatorKind.NONE:
             draw_driver(painter, self.plan.actuator)
             draw_motor(painter, self.plan.actuator)
             draw_supply(painter)
         if self.plan.encoder is not EncoderKind.NONE:
-            draw_encoder(painter)
+            draw_encoder(painter, self.plan.encoder)
 
     def _draw_wires(self, painter):
         for wire in sorted(self.plan.wires, key=self._draw_order):

@@ -2,6 +2,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainterPath, QPen
 
 from needle_valve_instrument.domain.settings import ActuatorKind
+from needle_valve_instrument.domain.wiring import encoder_signal_names
 from needle_valve_instrument.ui.protoboard.geometry import (
     ANALOG_X,
     BOARD_RECT,
@@ -429,7 +430,7 @@ def _draw_motor_shaft(painter, rect):
     painter.drawEllipse(center, 9, 9)
 
 
-def draw_encoder(painter):
+def draw_encoder(painter, kind):
     rect = ENCODER_RECT
     painter.setPen(QPen(QColor("#6f757d"), 2.4, Qt.PenStyle.DashLine))
     coupling_y = rect.center().y()
@@ -451,7 +452,8 @@ def draw_encoder(painter):
     painter.setBrush(QColor(METAL))
     painter.drawEllipse(disc, 6, 6)
     align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-    for name, point in ENCODER_PINS.items():
+    for name in ("VCC", "GND", *encoder_signal_names(kind)):
+        point = ENCODER_PINS[name]
         _text(painter, QRectF(point.x() + 13, point.y() - 8, 38, 16), name, 10, "#ffffff", align, True)
     _text(painter, QRectF(rect.left() + 56, rect.top(), 110, rect.height()), "Encoder", 16, "#ffffff", bold=True)
 

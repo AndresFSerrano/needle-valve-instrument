@@ -26,24 +26,33 @@ from needle_valve_instrument.domain.settings import (
     BoardSettings,
     EncoderKind,
     EncoderSettings,
+    FlowChannel,
     MeasurementSettings,
     MotorSettings,
     PinSettings,
     StorageSettings,
     ValveSettings,
 )
-from needle_valve_instrument.ui.widgets import ChannelSelector
+from needle_valve_instrument.domain.units import UnitSettings
+from needle_valve_instrument.ui.formatting import TIME_UNIT_NAMES, VOLUME_UNIT_NAMES
+from needle_valve_instrument.ui.widgets import ChannelSelector, scroll_wheel_past_inputs
 
 ACTUATOR_NAMES = {
     ActuatorKind.FOUR_PHASE: "Motor de paso · 4 fases",
     ActuatorKind.STEP_DIR: "Motor de paso · STEP/DIR",
-    ActuatorKind.MANUAL: "A mano",
 }
 ACTUATOR_TIPS = {
     ActuatorKind.STEP_DIR: "A4988, DRV8825",
     ActuatorKind.FOUR_PHASE: "ULN2003, 28BYJ-48",
 }
-ENCODER_NAMES = {EncoderKind.QUADRATURE: "Cuadratura A/B", EncoderKind.NONE: "Sin encoder"}
+ENCODER_NAMES = {
+    EncoderKind.SINGLE_CHANNEL: "Un canal",
+    EncoderKind.QUADRATURE: "Cuadratura A/B",
+}
+ENCODER_PIN_LABELS = {
+    EncoderKind.SINGLE_CHANNEL: ("Pin", ""),
+    EncoderKind.QUADRATURE: ("Pin A", "Pin B"),
+}
 PIN_LABELS = {
     ActuatorKind.STEP_DIR: ("STEP", "DIR", "ENABLE", ""),
     ActuatorKind.FOUR_PHASE: ("IN1", "IN2", "IN3", "IN4"),
@@ -76,16 +85,21 @@ class SettingsPanel(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
         layout.addWidget(self._build_board_group())
+        layout.addWidget(self._build_parts_group())
         layout.addWidget(self._build_sensor_group())
-        layout.addWidget(self._build_valve_group())
-        layout.addWidget(self._build_encoder_group())
+        self.valve_group = self._build_valve_group()
+        layout.addWidget(self.valve_group)
+        self.encoder_group = self._build_encoder_group()
+        layout.addWidget(self.encoder_group)
         layout.addWidget(self._build_measurement_group())
+        layout.addWidget(self._build_units_group())
         layout.addWidget(self._build_storage_group())
         layout.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(content)
+        scroll_wheel_past_inputs(content, scroll.verticalScrollBar())
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 10)
         root.setSpacing(8)
@@ -113,9 +127,25 @@ class SettingsPanel(QWidget):
         form.addRow("Velocidad", self.baud)
         return group
 
+    def _build_parts_group(self):
+        group = QGroupBox("Partes conectadas")
+        column = QVBoxLayout(group)
+        reference = QCheckBox("YF-S401")
+        reference.setChecked(True)
+        reference.setEnabled(False)
+        self.paddle_connected = QCheckBox("Sensor de paletas")
+        self.valve_connected = QCheckBox("Motor y válvula")
+        self.encoder_connected = QCheckBox("Encoder")
+        for check in (reference, self.paddle_connected, self.valve_connected, self.encoder_connected):
+            column.addWidget(check)
+        for check in (self.paddle_connected, self.valve_connected, self.encoder_connected):
+            check.toggled.connect(self._parts_changed)
+        return group
+
     def _build_sensor_group(self):
         group = QGroupBox("Sensores")
         form = QFormLayout(group)
+        self.sensor_form = form
         self.paddle_pin = _int_spin(0, 53)
         self.reference_pin = _int_spin(0, 53)
         self.beam_channel = _int_spin(0, 15)
@@ -163,15 +193,19 @@ class SettingsPanel(QWidget):
         self.encoder_kind = _compact_combo()
         for kind, name in ENCODER_NAMES.items():
             self.encoder_kind.addItem(name, kind)
+        self.encoder_kind.currentIndexChanged.connect(self._encoder_changed)
         self.encoder_a = _int_spin(0, 53)
         self.encoder_b = _int_spin(0, 53)
+        self.encoder_a_label = QLabel()
+        self.encoder_b_label = QLabel()
         self.encoder_counts = _int_spin(1, 1000000)
         self.encoder_inverted = QCheckBox("Invertir sentido")
         form.addRow("Tipo", self.encoder_kind)
-        form.addRow("Pin A", self.encoder_a)
-        form.addRow("Pin B", self.encoder_b)
+        form.addRow(self.encoder_a_label, self.encoder_a)
+        form.addRow(self.encoder_b_label, self.encoder_b)
         form.addRow("Cuentas por vuelta", self.encoder_counts)
         form.addRow("", self.encoder_inverted)
+        self.encoder_form = form
         return group
 
     def _build_measurement_group(self):
@@ -186,11 +220,25 @@ class SettingsPanel(QWidget):
         self.volume_resolution = QDoubleSpinBox()
         self.volume_resolution.setRange(0.01, 100)
         self.volume_resolution.setSuffix(" mL")
+        self.measurement_form = form
         form.addRow("Sensor de la corrida", self.run_channel)
         form.addRow("Silencio de cierre", self.run_quiet)
         form.addRow("Pulsos mínimos", self.min_pulses)
         form.addRow("Ventana del caudal", self.rate_window)
         form.addRow("Lectura de la probeta", self.volume_resolution)
+        return group
+
+    def _build_units_group(self):
+        group = QGroupBox("Unidades")
+        form = QFormLayout(group)
+        self.volume_unit = _compact_combo()
+        for unit, name in VOLUME_UNIT_NAMES.items():
+            self.volume_unit.addItem(name, unit)
+        self.time_unit = _compact_combo()
+        for unit, name in TIME_UNIT_NAMES.items():
+            self.time_unit.addItem(name, unit)
+        form.addRow("Volumen", self.volume_unit)
+        form.addRow("Tiempo", self.time_unit)
         return group
 
     def _build_storage_group(self):
@@ -228,8 +276,11 @@ class SettingsPanel(QWidget):
         self.reference_pin.setValue(settings.pins.reference)
         self.beam_channel.setValue(settings.pins.beam_channel)
         self.threshold_channel.setValue(settings.pins.threshold_channel)
+        self.paddle_connected.setChecked(settings.pins.paddle_connected)
         valve = settings.valve
-        self.actuator.setCurrentIndex(self.actuator.findData(valve.actuator))
+        self.valve_connected.setChecked(valve.actuator is not ActuatorKind.NONE)
+        self.encoder_connected.setChecked(settings.encoder.kind is not EncoderKind.NONE)
+        self._select(self.actuator, valve.actuator)
         self.turns.setValue(valve.turns)
         self.positions.setValue(valve.positions)
         self.steps_per_revolution.setValue(valve.motor.steps_per_revolution)
@@ -238,7 +289,7 @@ class SettingsPanel(QWidget):
         for spin, pin in zip(self.motor_pins, valve.motor.pins, strict=True):
             spin.setValue(pin)
         encoder = settings.encoder
-        self.encoder_kind.setCurrentIndex(self.encoder_kind.findData(encoder.kind))
+        self._select(self.encoder_kind, encoder.kind)
         self.encoder_a.setValue(encoder.pin_a)
         self.encoder_b.setValue(encoder.pin_b)
         self.encoder_counts.setValue(encoder.counts_per_turn)
@@ -249,9 +300,28 @@ class SettingsPanel(QWidget):
         self.min_pulses.setValue(measurement.min_run_pulses)
         self.rate_window.setValue(measurement.rate_window_ms)
         self.volume_resolution.setValue(measurement.volume_resolution_ml)
+        self._select(self.volume_unit, settings.units.volume)
+        self._select(self.time_unit, settings.units.time)
         self.data_directory.setText(settings.storage.data_directory)
         self.arduino_cli.setText(settings.storage.arduino_cli_path)
         self._actuator_changed()
+        self._encoder_changed()
+        self._parts_changed()
+
+    def _select(self, combo, kind):
+        index = combo.findData(kind)
+        if index >= 0:
+            combo.setCurrentIndex(index)
+
+    def _parts_changed(self, _checked=False):
+        paddle = self.paddle_connected.isChecked()
+        for row in (self.paddle_pin, self.beam_channel, self.threshold_channel):
+            self.sensor_form.setRowVisible(row, paddle)
+        self.measurement_form.setRowVisible(self.run_channel, paddle)
+        valve = self.valve_connected.isChecked()
+        self.valve_group.setVisible(valve)
+        self.encoder_connected.setVisible(valve)
+        self.encoder_group.setVisible(valve and self.encoder_connected.isChecked())
 
     def refresh_ports(self):
         current = self.port.currentText()
@@ -268,6 +338,13 @@ class SettingsPanel(QWidget):
             label.setText(f"Pin {text}" if text else "")
             self.valve_form.setRowVisible(spin, bool(text))
 
+    def _encoder_changed(self):
+        labels = ENCODER_PIN_LABELS[self.encoder_kind.currentData()]
+        rows = ((self.encoder_a_label, self.encoder_a), (self.encoder_b_label, self.encoder_b))
+        for (label, spin), text in zip(rows, labels, strict=True):
+            label.setText(text)
+            self.encoder_form.setRowVisible(spin, bool(text))
+
     def _browse_data_directory(self):
         directory = QFileDialog.getExistingDirectory(self, "Carpeta de datos", self.data_directory.text())
         if directory:
@@ -276,11 +353,15 @@ class SettingsPanel(QWidget):
     def form_settings(self):
         current = self.controller.settings
         board = BoardSettings(self.board.currentData(), self.port.currentText().strip(), self.baud.value())
+        paddle = self.paddle_connected.isChecked()
+        valve_connected = self.valve_connected.isChecked()
+        encoder_connected = valve_connected and self.encoder_connected.isChecked()
         pins = PinSettings(
             self.paddle_pin.value(),
             self.reference_pin.value(),
             self.beam_channel.value(),
             self.threshold_channel.value(),
+            paddle,
         )
         motor = MotorSettings(
             tuple(spin.value() for spin in self.motor_pins),
@@ -290,25 +371,26 @@ class SettingsPanel(QWidget):
             self.inverted.isChecked(),
         )
         valve = ValveSettings(
-            self.actuator.currentData(),
+            self.actuator.currentData() if valve_connected else ActuatorKind.NONE,
             self.turns.value(),
             self.positions.value(),
             current.valve.sweep_dwell_s,
             motor,
         )
         encoder = EncoderSettings(
-            self.encoder_kind.currentData(),
+            self.encoder_kind.currentData() if encoder_connected else EncoderKind.NONE,
             self.encoder_a.value(),
             self.encoder_b.value(),
             self.encoder_counts.value(),
             self.encoder_inverted.isChecked(),
         )
         measurement = MeasurementSettings(
-            self.run_channel.channel(),
+            self.run_channel.channel() if paddle else FlowChannel.REFERENCE,
             self.run_quiet.value(),
             self.min_pulses.value(),
             self.rate_window.value(),
             self.volume_resolution.value(),
+            current.measurement.fluid,
         )
         storage = StorageSettings(self.data_directory.text().strip(), self.arduino_cli.text().strip())
         return replace(
@@ -319,6 +401,7 @@ class SettingsPanel(QWidget):
             encoder=encoder,
             measurement=measurement,
             storage=storage,
+            units=UnitSettings(self.volume_unit.currentData(), self.time_unit.currentData()),
         )
 
     def _save(self):

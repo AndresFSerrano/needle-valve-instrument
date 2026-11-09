@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from needle_valve_instrument.domain.flow_control import ControlMode
 from needle_valve_instrument.domain.settings import ActuatorKind
 from needle_valve_instrument.domain.valve import opening_percent, turns_at, turns_per_minute
 from needle_valve_instrument.ui.formatting import decimal
@@ -20,7 +21,7 @@ from needle_valve_instrument.ui.widgets import Card, section_title
 STEP_JOGS = ((-100, "−100"), (-10, "−10"), (-1, "−1"), (1, "+1"), (10, "+10"), (100, "+100"))
 TURN_JOGS = ((-1.0, "−1 vuelta"), (-0.25, "−¼"), (0.25, "+¼"), (1.0, "+1 vuelta"))
 DRIVER_NAMES = {
-    ActuatorKind.MANUAL: "A mano",
+    ActuatorKind.NONE: "Sin motor",
     ActuatorKind.STEP_DIR: "Motor · STEP/DIR",
     ActuatorKind.FOUR_PHASE: "Motor · 4 fases",
 }
@@ -30,6 +31,7 @@ class MotorPanel(Card):
     def __init__(self, controller, parent=None):
         super().__init__(parent)
         self.controller = controller
+        self.manual_widgets = []
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(8)
@@ -45,6 +47,7 @@ class MotorPanel(Card):
         layout.addWidget(self.mode_label)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.valueChanged.connect(self._slider_moved)
+        self.manual_widgets.append(self.slider)
         layout.addWidget(self.slider)
         layout.addLayout(self._build_position_row())
         layout.addLayout(self._build_sweep_row())
@@ -58,7 +61,9 @@ class MotorPanel(Card):
         controller.settings_changed.connect(self.show_settings)
         controller.state_changed.connect(self.show_mode)
         controller.sweep_changed.connect(self.show_sweep)
+        controller.mode_changed.connect(self.show_control_mode)
         self.show_settings(controller.settings)
+        self.show_control_mode(controller.mode)
 
     def _section_label(self, text):
         label = QLabel(text)
@@ -70,9 +75,12 @@ class MotorPanel(Card):
         self.position_input = QDoubleSpinBox()
         self.position_input.setDecimals(1)
         self.position_input.valueChanged.connect(self._input_changed)
-        row.addWidget(self._button("−", self._previous))
+        previous_button = self._button("−", self._previous)
+        next_button = self._button("+", self._next)
+        self.manual_widgets.extend((previous_button, self.position_input, next_button))
+        row.addWidget(previous_button)
         row.addWidget(self.position_input, 1)
-        row.addWidget(self._button("+", self._next))
+        row.addWidget(next_button)
         return row
 
     def _build_sweep_row(self):
@@ -85,6 +93,7 @@ class MotorPanel(Card):
         self.sweep_button = QPushButton("Iniciar barrido")
         self.sweep_button.setCheckable(True)
         self.sweep_button.clicked.connect(self.controller.toggle_sweep)
+        self.manual_widgets.extend((self.sweep_button, self.dwell))
         row.addWidget(self.sweep_button, 1)
         row.addWidget(self.dwell)
         return row
@@ -94,12 +103,15 @@ class MotorPanel(Card):
         grid.setSpacing(4)
         for index, (amount, text) in enumerate(jogs):
             button = self._button(text, partial(self._jog, handler, amount))
+            self.manual_widgets.append(button)
             grid.addWidget(button, index // columns, index % columns)
         return grid
 
     def _build_action_row(self):
         row = QHBoxLayout()
-        row.addWidget(self._button("Fijar cero", self._zero))
+        zero_button = self._button("Fijar cero", self._zero)
+        self.manual_widgets.append(zero_button)
+        row.addWidget(zero_button)
         row.addWidget(self._button("Detener", self.controller.stop_motion))
         return row
 
@@ -139,6 +151,10 @@ class MotorPanel(Card):
 
     def show_mode(self, _state=None):
         self.mode_label.setText(DRIVER_NAMES[self.controller.settings.valve.actuator])
+
+    def show_control_mode(self, mode):
+        for widget in self.manual_widgets:
+            widget.setEnabled(mode is ControlMode.MANUAL)
 
     def show_update(self, _update):
         self._show_position(self.controller.session.valve_position)

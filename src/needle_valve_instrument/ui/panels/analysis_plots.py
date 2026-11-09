@@ -1,17 +1,16 @@
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from needle_valve_instrument.domain.flow_rate import flow_ml_s
-from needle_valve_instrument.domain.settings import FlowChannel
+from needle_valve_instrument.domain.settings import FlowChannel, flow_channels
+from needle_valve_instrument.ui.formatting import flow_unit_name
 from needle_valve_instrument.ui.math_label import MathLabel, math_number
 from needle_valve_instrument.ui.theme import PADDLE_COLOR, REFERENCE_COLOR, TEXT_MUTED
 from needle_valve_instrument.ui.widgets import Card
 
 CHANNEL_COLORS = {FlowChannel.REFERENCE: REFERENCE_COLOR, FlowChannel.PADDLE: PADDLE_COLOR}
-SLOPE_SYMBOLS = {FlowChannel.REFERENCE: r"k_{\mathrm{YF}}", FlowChannel.PADDLE: r"k_{\mathrm{pal}}"}
-CALIBRATION_MODEL = r"N = k\,V"
 COMPARISON_MODEL = r"Q_{\mathrm{pal}} = m\,Q_{\mathrm{YF}}"
 NO_VALUE = r"\cdots"
 
@@ -49,62 +48,6 @@ def _stack(labels):
 def _with_uncertainty(value, uncertainty, digits):
     text = math_number(value, digits)
     return text if uncertainty is None else rf"{text} \pm {math_number(uncertainty, digits)}"
-
-
-class CalibrationPlot(QWidget):
-    def __init__(self, controller, parent=None):
-        super().__init__(parent)
-        self.controller = controller
-        self.plot = _plot("Calibración", "Volumen (mL)", "Pulsos")
-        self.points = {channel: _scatter(self.plot, color) for channel, color in CHANNEL_COLORS.items()}
-        self.lines = {
-            channel: self.plot.plot(pen=pg.mkPen(color, width=1.5)) for channel, color in CHANNEL_COLORS.items()
-        }
-        self.model_label = MathLabel(CALIBRATION_MODEL)
-        self.fit_labels = {channel: MathLabel() for channel in CHANNEL_COLORS}
-        self.save_button = QPushButton("Guardar")
-        self.save_button.clicked.connect(self._save)
-        footer = QHBoxLayout()
-        footer.addLayout(_stack([self.model_label, *self.fit_labels.values()]), 1)
-        footer.addWidget(self.save_button)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(_panel(self.plot, footer))
-        controller.runs_changed.connect(self.refresh)
-        controller.settings_changed.connect(self._settings_changed)
-        self.refresh()
-
-    def _settings_changed(self, _settings):
-        self.refresh()
-
-    def refresh(self):
-        for channel, label in self.fit_labels.items():
-            label.show_math(self._channel_expression(channel))
-            self._show_channel(channel)
-
-    def _channel_expression(self, channel):
-        symbol = SLOPE_SYMBOLS[channel]
-        fit = self.controller.calibration_fit(channel)
-        if fit is not None:
-            return rf"{symbol} = {_with_uncertainty(fit.pulses_per_ml, fit.uncertainty, 2)}"
-        saved = self.controller.settings.calibration.for_channel(channel)
-        if saved is None:
-            return rf"{symbol} = {NO_VALUE}"
-        return rf"{symbol} = {_with_uncertainty(saved.pulses_per_ml, saved.uncertainty, 2)}"
-
-    def _show_channel(self, channel):
-        points = self.controller.calibration_points(channel)
-        fit = self.controller.calibration_fit(channel)
-        self.points[channel].setData([volume for volume, _ in points], [pulses for _, pulses in points])
-        if fit is None:
-            self.lines[channel].setData([], [])
-            return
-        maximum = max(volume for volume, _ in points)
-        self.lines[channel].setData([0, maximum], [0, fit.pulses_per_ml * maximum])
-
-    def _save(self):
-        for channel in CHANNEL_COLORS:
-            self.controller.save_calibration(channel)
 
 
 class ComparisonPlot(QWidget):
@@ -182,14 +125,22 @@ class ValveCurvePlot(QWidget):
         valve = settings.valve
         self.turns_label.show_math(rf"n = \frac{{{math_number(valve.turns, 1)}}}{{{valve.positions}}}\,p")
         calibration = settings.calibration
-        calibrated = all(calibration.for_channel(channel) for channel in CHANNEL_COLORS)
-        self.plot.setLabel("left", "Caudal (mL/s)" if calibrated else "Caudal (pulsos/s)")
+        active = flow_channels(settings)
+        calibrated = all(calibration.for_channel(channel) for channel in active)
+        units = settings.units
+        self.flow_factor = units.flow_from_ml_s(1.0)
+        unit_name = flow_unit_name(units) if calibrated else "pulsos/s"
+        self.plot.setLabel("left", f"Caudal ({unit_name})")
         for channel in CHANNEL_COLORS:
+            visible = channel in active
+            self.curves[channel].setVisible(visible)
             self._show_channel(channel, calibration.for_channel(channel) if calibrated else None)
+            if channel in self.error_bars:
+                self.error_bars[channel].setVisible(visible)
 
     def _show_channel(self, channel, calibration):
         points = self.controller.valve_curve(channel)
-        scale = 1 / calibration.pulses_per_ml if calibration is not None else 1.0
+        scale = self.flow_factor / calibration.pulses_per_ml if calibration is not None else 1.0
         positions = [point.position for point in points]
         flows = [self._flow(point.mean_rate_hz, calibration) for point in points]
         self.curves[channel].setData(positions, flows)
@@ -213,4 +164,4 @@ class ValveCurvePlot(QWidget):
 
     def _flow(self, rate_hz, calibration):
         flow = flow_ml_s(rate_hz, calibration)
-        return rate_hz if flow is None else flow
+        return rate_hz if flow is None else flow * self.flow_factor

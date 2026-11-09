@@ -3,7 +3,13 @@ from dataclasses import replace
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
 from needle_valve_instrument.application.ports import LinkState
-from needle_valve_instrument.application.use_cases.calibration import calibration_pairs, fit_channel
+from needle_valve_instrument.application.use_cases.calibration import (
+    calibration_pairs,
+    calibration_source_runs,
+    calibration_table,
+    fit_channel,
+    view_runs,
+)
 from needle_valve_instrument.application.use_cases.connection import (
     available_ports,
     connect_instrument,
@@ -13,6 +19,7 @@ from needle_valve_instrument.application.use_cases.connection import (
 from needle_valve_instrument.application.use_cases.firmware import install_firmware
 from needle_valve_instrument.application.use_cases.measurement import (
     assign_run_position,
+    assign_run_purpose,
     assign_run_volume,
     discard_run,
     live_readings,
@@ -22,8 +29,11 @@ from needle_valve_instrument.application.use_cases.measurement import (
     stop_recording,
 )
 from needle_valve_instrument.application.use_cases.motor import change_step_interval, jog_motor, jog_motor_turns
-from needle_valve_instrument.application.use_cases.sensor_comparison import compare_flow_sensors
+from needle_valve_instrument.application.use_cases.sensor_comparison import compare_flow_sensors, run_points
 from needle_valve_instrument.application.use_cases.settings_management import (
+    change_fluid,
+    change_saved_run_purpose,
+    discard_saved_run,
     load_settings,
     save_calibration,
     save_settings,
@@ -33,17 +43,30 @@ from needle_valve_instrument.application.use_cases.valve import (
     control_flow,
     measured_flow,
     set_valve_position,
+    start_flow_search,
     stop_valve,
     zero_valve,
 )
+from needle_valve_instrument.domain.calibration_model import CalibrationModel
 from needle_valve_instrument.domain.exceptions import FirmwareInstallError, LinkError
+from needle_valve_instrument.domain.expression import ExpressionError
+from needle_valve_instrument.domain.flow_control import ControlMode
 from needle_valve_instrument.domain.session import MeasurementSession
+from needle_valve_instrument.domain.settings import (
+    SIMULATOR_PORT,
+    FlowChannel,
+    RunPurpose,
+    flow_channels,
+    has_valve,
+)
 from needle_valve_instrument.domain.valve import sweep_positions
 
 POLL_INTERVAL_MS = 40
+DEFAULT_SETPOINT_ML_S = 5.0
 NOT_FOUND_MESSAGE = "No se encontró la placa"
 PORT_BUSY_MESSAGE = "No se pudo abrir el puerto"
 FIRMWARE_DONE_MESSAGE = "Programa cargado"
+EXPORTED_MESSAGE = "Corridas exportadas"
 
 
 class FirmwareThread(QThread):
@@ -74,6 +97,7 @@ class InstrumentController(QObject):
     message = Signal(str)
     sweep_changed = Signal(bool)
     setpoint_changed = Signal(object)
+    mode_changed = Signal(object)
 
     def __init__(self, store, catalog, link_provider, recorder, installer, parent=None):
         super().__init__(parent)
@@ -87,12 +111,20 @@ class InstrumentController(QObject):
         self.link = None
         self.state = LinkState.DISCONNECTED
         self.firmware_thread = None
+        self.mode = ControlMode.MANUAL
         self.timer = QTimer(self)
         self.timer.setInterval(POLL_INTERVAL_MS)
         self.timer.timeout.connect(self._poll)
         self.sweep_queue = []
         self.sweep_timer = QTimer(self)
         self.sweep_timer.timeout.connect(self._sweep_tick)
+        self.flow_setpoint = DEFAULT_SETPOINT_ML_S
+        self.flow_channel = FlowChannel.REFERENCE
+        self.flow_search = None
+        self.calibration_model = CalibrationModel.PROPORTIONAL
+        self.calibration_formula = ""
+        self.correction_timer = QTimer(self)
+        self.correction_timer.timeout.connect(self.control_step)
 
     @property
     def is_sweeping(self):
@@ -109,6 +141,24 @@ class InstrumentController(QObject):
     @property
     def is_recording(self):
         return self.recorder.is_recording
+
+    @property
+    def is_simulated(self):
+        return self.link is not None and self.settings.board.port == SIMULATOR_PORT
+
+    def set_mode(self, mode):
+        if mode is self.mode:
+            return
+        if mode is ControlMode.AUTOMATIC and self.is_sweeping:
+            self._finish_sweep()
+        self.mode = mode
+        self.flow_search = None
+        if mode is ControlMode.AUTOMATIC:
+            self.correction_timer.start(int(self.settings.valve.sweep_dwell_s * 1000))
+        else:
+            self.correction_timer.stop()
+        self.mode_changed.emit(mode)
+        self.setpoint_changed.emit(self.flow_setpoint if mode is ControlMode.AUTOMATIC else None)
 
     def ports(self):
         return available_ports(self.catalog)
@@ -144,6 +194,12 @@ class InstrumentController(QObject):
         self.disconnect_board()
         self.settings = saved
         self.session.reconfigure(saved.measurement)
+        if not has_valve(saved):
+            self.set_mode(ControlMode.MANUAL)
+            if self.is_sweeping:
+                self._finish_sweep()
+        if self.flow_channel not in flow_channels(saved):
+            self.flow_channel = FlowChannel.REFERENCE
         self.settings_changed.emit(saved)
         if was_connected:
             self.connect_board()
@@ -166,6 +222,8 @@ class InstrumentController(QObject):
         if self.is_sweeping:
             self._finish_sweep()
             return
+        if self.mode is ControlMode.AUTOMATIC:
+            return
         self.sweep_queue = list(sweep_positions(self.settings.valve))
         self.sweep_timer.start(int(self.settings.valve.sweep_dwell_s * 1000))
         self.sweep_changed.emit(True)
@@ -175,8 +233,12 @@ class InstrumentController(QObject):
         valve = replace(self.settings.valve, sweep_dwell_s=dwell_s)
         self.settings = save_settings(self.store, replace(self.settings, valve=valve))
 
-    def set_flow_setpoint(self, value):
-        self.setpoint_changed.emit(value)
+    def set_flow_target(self, setpoint_ml_s, channel):
+        self.flow_setpoint = setpoint_ml_s
+        self.flow_channel = channel
+        self.flow_search = None
+        if self.mode is ControlMode.AUTOMATIC:
+            self.setpoint_changed.emit(setpoint_ml_s)
 
     def live_readings(self, update):
         return live_readings(update, self.settings)
@@ -194,16 +256,33 @@ class InstrumentController(QObject):
     def sensor_comparison(self):
         return compare_flow_sensors(self.session, self.settings)
 
+    def run_points(self):
+        return run_points(self.session, self.settings)
+
+    def calibration_table(self):
+        return calibration_table(self.session, self.settings)
+
+    def set_fluid(self, fluid):
+        if fluid is self.settings.measurement.fluid:
+            return
+        self.settings = change_fluid(self.store, self.settings, fluid)
+        self.session.set_fluid(fluid)
+        self.flow_search = None
+        self.settings_changed.emit(self.settings)
+        self.runs_changed.emit()
+
     def stop_motion(self):
         stop_valve(self.link)
 
     def zero_position(self):
         zero_valve(self.link, self.session)
 
-    def control_step(self, parameters, channel):
+    def control_step(self):
         if self.session.latest is None:
             return self.session.valve_position
-        return control_flow(self.link, self.session, self.settings, parameters, channel)
+        if self.flow_search is None:
+            self.flow_search = start_flow_search(self.settings, self.flow_setpoint, self.flow_channel)
+        return control_flow(self.link, self.session, self.settings, self.flow_search, self.flow_channel)
 
     def latest_flow(self, channel):
         if self.session.latest is None:
@@ -214,6 +293,15 @@ class InstrumentController(QObject):
         assign_run_volume(self.session, self.recorder, number, volume_ml)
         self.runs_changed.emit()
 
+    def export_table(self, path, headers, rows, delimiter):
+        self.recorder.export_table(path, headers, rows, delimiter)
+        self.message.emit(EXPORTED_MESSAGE)
+
+    def assign_purpose(self, number, purpose):
+        assign_run_purpose(self.session, self.recorder, number, purpose)
+        self.runs_changed.emit()
+
+
     def assign_position(self, number, position):
         assign_run_position(self.session, self.recorder, number, position)
         self.runs_changed.emit()
@@ -222,17 +310,41 @@ class InstrumentController(QObject):
         discard_run(self.session, self.recorder, number)
         self.runs_changed.emit()
 
+    def discard_saved_run(self, number):
+        model, formula = self.calibration_model, self.calibration_formula
+        self.settings = discard_saved_run(self.store, self.settings, number, model, formula)
+        self.settings_changed.emit(self.settings)
+
+    def change_saved_run_purpose(self, number, purpose):
+        model, formula = self.calibration_model, self.calibration_formula
+        self.settings = change_saved_run_purpose(self.store, self.settings, number, purpose, model, formula)
+        self.settings_changed.emit(self.settings)
+
+    def set_calibration_model(self, model, formula):
+        self.calibration_model = model
+        self.calibration_formula = formula
+
     def calibration_fit(self, channel):
-        return fit_channel(self.session, self.settings, channel)
+        try:
+            return fit_channel(self.session, self.settings, channel, self.calibration_model, self.calibration_formula)
+        except ExpressionError:
+            return None
+
+    def view_runs(self, purpose):
+        return view_runs(self.session, self.settings, purpose)
+
+    def has_calibration_runs(self):
+        return bool(self.view_runs(RunPurpose.CALIBRATION))
 
     def calibration_points(self, channel):
-        return calibration_pairs(self.session, channel)
+        return calibration_pairs(self.session, channel, self.settings.measurement.fluid)
 
     def save_calibration(self, channel):
         fit = self.calibration_fit(channel)
         if fit is None:
             return
-        self.settings = save_calibration(self.store, self.settings, channel, fit)
+        runs = calibration_source_runs(self.session, self.settings)
+        self.settings = save_calibration(self.store, self.settings, channel, fit, runs)
         self.settings_changed.emit(self.settings)
 
     def valve_curve(self, channel):
@@ -252,6 +364,7 @@ class InstrumentController(QObject):
         self.firmware_thread.start()
 
     def shutdown(self):
+        self.set_mode(ControlMode.MANUAL)
         self.sweep_timer.stop()
         self.disconnect_board()
         if self.recorder.is_recording:

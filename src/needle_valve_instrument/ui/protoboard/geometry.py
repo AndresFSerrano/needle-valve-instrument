@@ -68,6 +68,7 @@ ENCODER_PINS = {
     "GND": QPointF(830.0, 799.0),
     "A": QPointF(830.0, 815.0),
     "B": QPointF(830.0, 831.0),
+    "D0": QPointF(830.0, 815.0),
 }
 DRIVER_PINS = {ActuatorKind.STEP_DIR: STEP_DIR_PINS, ActuatorKind.FOUR_PHASE: FOUR_PHASE_PINS}
 

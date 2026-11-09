@@ -5,26 +5,39 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from dataclasses import replace
 
 import pytest
-from PySide6.QtCore import QLocale
+from PySide6.QtCore import QLocale, QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QApplication
 
 from needle_valve_instrument.application.ports import FirmwareInstaller, PortCatalog, PortInfo, SettingsStore
+from needle_valve_instrument.domain.calibration_model import CalibrationModel
+from needle_valve_instrument.domain.flow_control import ControlMode
+from needle_valve_instrument.domain.runs import FlowRun
 from needle_valve_instrument.domain.settings import (
     SIMULATOR_PORT,
     ActuatorKind,
     BoardSettings,
+    CalibrationRun,
+    CalibrationSettings,
+    ChannelCalibration,
     EncoderKind,
     EncoderSettings,
     FlowChannel,
+    Fluid,
+    FluidCalibrations,
     InstrumentSettings,
     PinSettings,
+    RunPurpose,
+    StorageSettings,
     ValveSettings,
 )
+from needle_valve_instrument.domain.units import TimeUnit, UnitSettings, VolumeUnit
 from needle_valve_instrument.infrastructure.csv_session_recorder import CsvSessionRecorder
 from needle_valve_instrument.infrastructure.link_provider import DefaultLinkProvider
 from needle_valve_instrument.ui.instrument_controller import InstrumentController
 from needle_valve_instrument.ui.main_window import MainWindow
 from needle_valve_instrument.ui.math_label import MathLabel, math_number
+from needle_valve_instrument.ui.panels.export_dialog import ExportDialog
 from needle_valve_instrument.ui.theme import apply_theme
 
 
@@ -91,6 +104,13 @@ def run_simulator(controller, ticks):
         controller._poll()
 
 
+def run_simulator_through_positions(controller, positions):
+    for position in positions:
+        run_simulator(controller, 50)
+        controller.set_position(position)
+    run_simulator(controller, 10)
+
+
 def test_theme_uses_comma_as_decimal_separator(application):
     apply_theme(application)
     assert QLocale().decimalPoint() == ","
@@ -110,12 +130,17 @@ def test_math_label_renders_every_formula_shape(application):
     assert math_number(5.5) == "5{,}50"
 
 
-def test_single_window_draws_without_any_hardware(application):
+def test_every_tab_draws_without_any_hardware(application):
     window = open_window(controller_with(InstrumentSettings()))
     window.resize(1500, 900)
-    assert not window.grab().isNull()
-    window.settings_button.setChecked(True)
-    assert not window.grab().isNull()
+    assert [window.tabs.tabText(index) for index in range(window.tabs.count())] == [
+        "Medición",
+        "Calibración",
+        "Configuración",
+    ]
+    for index in range(window.tabs.count()):
+        window.tabs.setCurrentIndex(index)
+        assert not window.grab().isNull()
 
 
 def test_commands_do_nothing_harmful_without_connection(application):
@@ -135,7 +160,9 @@ def test_simulated_measurement_reaches_every_panel(application):
     window = open_window(controller)
     controller.connect_board()
     assert controller.is_connected
-    run_simulator(controller, 100)
+    assert window.simulated_badge.isVisibleTo(window)
+    run_simulator_through_positions(controller, (8.0, 3.0))
+    assert [run.valve_position for run in controller.session.runs] == [5.0, 8.0]
     assert window.metrics.encoder.value.text() != "—"
     assert window.metrics.motor.value.text() != "—"
     assert window.runs_panel.table.rowCount() == len(controller.session.runs) > 0
@@ -143,15 +170,17 @@ def test_simulated_measurement_reaches_every_panel(application):
     assert not window.comparison_plot.slope_label.pixmap().isNull()
     assert not window.grab().isNull()
     controller.shutdown()
+    assert not window.simulated_badge.isVisibleTo(window)
 
 
 def test_volume_typed_in_table_produces_fit_and_saves_both_sensors(application):
     controller = controller_with(simulated_settings())
     window = open_window(controller)
     controller.connect_board()
-    run_simulator(controller, 100)
-    window.runs_panel.table.item(0, 2).setText("30,5")
+    run_simulator_through_positions(controller, (8.0, 3.0))
+    window.calibration_runs_panel.table.item(0, 2).setText("30,5")
     assert controller.session.runs[0].volume_ml == pytest.approx(30.5)
+    assert window.runs_panel.table.item(0, 2).text() == "30,5"
     fit_label = window.calibration_plot.fit_labels[FlowChannel.REFERENCE]
     assert r"\pm" in fit_label.expression
     assert "{,}" in fit_label.expression
@@ -215,14 +244,29 @@ def test_firmware_detects_the_board_port_by_itself(application):
     assert installer.ports == ["/dev/ttyACM0"]
 
 
-def test_setpoint_shows_on_flow_chart(application):
+def test_automatic_mode_runs_control_and_locks_manual_commands(application):
     controller = controller_with(simulated_settings())
     window = open_window(controller)
-    window.control_panel.toggle_button.setChecked(True)
-    assert window.live_charts.setpoint_line.isVisible() is not None
-    assert window.live_charts.setpoint_line.value() == pytest.approx(5.0)
-    window.control_panel.toggle_button.setChecked(False)
-    assert window.control_panel.timer.isActive() is False
+    controller.connect_board()
+    controller.toggle_sweep()
+    window.mode_panel.buttons[ControlMode.AUTOMATIC].click()
+    assert controller.mode is ControlMode.AUTOMATIC
+    assert not controller.is_sweeping
+    assert controller.correction_timer.isActive()
+    assert window.mode_panel.setpoint_panel.isVisibleTo(window)
+    window.mode_panel.setpoint_panel.setpoint.setValue(7.0)
+    assert window.live_charts.setpoint_line.value() == pytest.approx(7.0)
+    assert not window.motor_panel.sweep_button.isEnabled()
+    assert not window.motor_panel.slider.isEnabled()
+    controller.toggle_sweep()
+    assert not controller.is_sweeping
+    window.mode_panel.buttons[ControlMode.MANUAL].click()
+    assert controller.mode is ControlMode.MANUAL
+    assert controller.correction_timer.isActive() is False
+    assert not window.mode_panel.setpoint_panel.isVisibleTo(window)
+    assert window.live_charts.setpoint_line.isVisible() is False
+    assert window.motor_panel.slider.isEnabled()
+    controller.shutdown()
 
 
 def test_settings_panel_applies_valid_values_and_rejects_invalid(application):
@@ -242,28 +286,239 @@ def test_settings_panel_applies_valid_values_and_rejects_invalid(application):
 
 
 def test_wiring_panel_follows_settings_and_walks_cables(application):
-    settings = replace(
-        InstrumentSettings(),
-        valve=ValveSettings(actuator=ActuatorKind.MANUAL),
-        encoder=EncoderSettings(kind=EncoderKind.NONE),
-    )
+    settings = replace(InstrumentSettings(), encoder=EncoderSettings(kind=EncoderKind.NONE))
     controller = controller_with(settings)
     window = open_window(controller)
     panel = window.wiring_panel
-    assert len(panel.plan.wires) == 19
+    assert len(panel.plan.wires) == 19 + 8
     assert not window.grab().isNull()
-    four_phase = replace(settings, valve=ValveSettings(), encoder=EncoderSettings())
-    controller.apply_settings(four_phase)
+    single_channel = replace(settings, encoder=EncoderSettings())
+    controller.apply_settings(single_channel)
+    assert len(panel.plan.wires) == 19 + 8 + 3
+    assert not window.grab().isNull()
+    quadrature = replace(settings, encoder=EncoderSettings(kind=EncoderKind.QUADRATURE))
+    controller.apply_settings(quadrature)
     assert len(panel.plan.wires) == 19 + 8 + 4
-    assert not window.grab().isNull()
-    step_dir = replace(four_phase, valve=ValveSettings(actuator=ActuatorKind.STEP_DIR))
+    step_dir = replace(single_channel, valve=ValveSettings(actuator=ActuatorKind.STEP_DIR))
     controller.apply_settings(step_dir)
-    assert len(panel.plan.wires) == 19 + 9 + 4
+    assert len(panel.plan.wires) == 19 + 9 + 3
     assert not window.grab().isNull()
     panel._next_wire()
     assert panel.view.highlighted == 1
     assert "→" in panel.cable_label.text()
     panel._previous_wire()
     assert panel.view.highlighted == len(panel.plan.wires)
-    panel.enlarge_button.setChecked(True)
-    assert window.center_column.isHidden()
+
+
+def test_window_opens_with_only_the_flow_sensor(application):
+    settings = replace(
+        simulated_settings(),
+        pins=PinSettings(paddle_connected=False),
+        valve=ValveSettings(actuator=ActuatorKind.NONE),
+    )
+    controller = controller_with(settings)
+    window = open_window(controller)
+    controller.connect_board()
+    run_simulator(controller, 20)
+    assert not window.grab().isNull()
+    assert not window.settings_panel.paddle_connected.isChecked()
+    assert not window.settings_panel.valve_connected.isChecked()
+    controller.shutdown()
+
+
+def test_only_the_flow_sensor_hides_paddles_motor_and_encoder(application):
+    controller = controller_with(simulated_settings())
+    window = open_window(controller)
+    panel = window.settings_panel
+    panel.paddle_connected.setChecked(False)
+    panel.valve_connected.setChecked(False)
+    assert not panel.valve_group.isVisibleTo(panel)
+    assert not panel.encoder_group.isVisibleTo(panel)
+    panel._save()
+    settings = controller.settings
+    assert settings.pins.paddle_connected is False
+    assert settings.valve.actuator is ActuatorKind.NONE
+    assert settings.encoder.kind is EncoderKind.NONE
+    assert settings.measurement.run_channel is FlowChannel.REFERENCE
+    assert not window.controls_column.isVisibleTo(window)
+    assert not window.comparison_plot.isVisibleTo(window)
+    assert not window.valve_plot.isVisibleTo(window)
+    assert not window.live_charts.signal_plot.isVisibleTo(window)
+    assert not window.metrics.paddle.isVisibleTo(window)
+    assert not window.metrics.position.isVisibleTo(window)
+    assert window.runs_panel.table.isColumnHidden(5)
+    assert window.runs_panel.table.isColumnHidden(1)
+    assert len(window.wiring_panel.plan.wires) == 3
+    assert not window.grab().isNull()
+    controller.connect_board()
+    run_simulator(controller, 30)
+    assert controller.session.latest.sample.valve_position is None
+    controller.shutdown()
+
+
+def test_mouse_wheel_scrolls_the_form_instead_of_changing_values(application):
+    controller = controller_with(InstrumentSettings())
+    window = open_window(controller)
+    spin = window.settings_panel.baud
+    event = QWheelEvent(
+        QPointF(5, 5),
+        QPointF(5, 5),
+        QPoint(0, 0),
+        QPoint(0, -120),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(spin, event)
+    assert spin.value() == 115200
+
+
+def test_saved_calibration_is_drawn_as_a_dashed_line_before_new_runs(application):
+    calibration = CalibrationSettings(reference=ChannelCalibration(5.0, 0.2))
+    controller = controller_with(replace(InstrumentSettings(), calibrations=FluidCalibrations(liquid=calibration)))
+    window = open_window(controller)
+    xs, ys = window.calibration_plot.saved_lines[FlowChannel.REFERENCE].getData()
+    assert (xs[0], xs[-1]) == (0, 100.0)
+    assert ys[-1] == pytest.approx(500.0)
+
+
+def test_fluid_selector_switches_between_liquid_and_gas_calibrations(application):
+    runs = (CalibrationRun(9, 16.3, 0, 302, 60.0), CalibrationRun(10, 17.2, 0, 298, 60.0, RunPurpose.TEST))
+    liquid = CalibrationSettings(reference=ChannelCalibration(5.03, 0.05, runs))
+    controller = controller_with(replace(InstrumentSettings(), calibrations=FluidCalibrations(liquid)))
+    window = open_window(controller)
+    xs, ys = window.calibration_plot.points[FlowChannel.REFERENCE].getData()
+    assert (list(xs), list(ys)) == ([60.0], [302])
+    xs, ys = window.calibration_plot.test_points[FlowChannel.REFERENCE].getData()
+    assert (list(xs), list(ys)) == ([60.0], [298])
+    table = window.calibration_runs_panel
+    assert table.table.rowCount() == 2
+    assert not table.editable
+    assert table.table.item(1, 12).text() == "Prueba"
+    assert table.table.item(1, 9).text() == "-1,26"
+    window.fluid_selector.buttons[Fluid.GAS].click()
+    assert controller.settings.measurement.fluid is Fluid.GAS
+    assert controller.settings.calibration == CalibrationSettings()
+    assert "gas" in window.calibration_plot.plot.getPlotItem().titleLabel.text
+    window.fluid_selector.buttons[Fluid.LIQUID].click()
+    assert controller.settings.calibration == liquid
+
+
+def test_live_plot_uses_clock_time_and_marks_each_take(application, tmp_path):
+    settings = replace(simulated_settings(), storage=StorageSettings(data_directory=str(tmp_path)))
+    controller = controller_with(settings)
+    window = open_window(controller)
+    controller.connect_board()
+    run_simulator(controller, 10)
+    assert window.live_charts.times[-1] > 1_000_000_000
+    controller.toggle_recording()
+    run_simulator(controller, 10)
+    controller.toggle_recording()
+    assert [line.label.format for line in window.live_charts.take_marks] == ["Inicio de la toma", "Fin de la toma"]
+    controller.shutdown()
+
+
+def test_runs_table_exports_what_it_shows(application, tmp_path):
+    runs = (CalibrationRun(9, 16.3, 0, 302, 60.0), CalibrationRun(10, 17.2, 0, 298, 60.0, RunPurpose.TEST))
+    liquid = CalibrationSettings(reference=ChannelCalibration(5.03, 0.05, runs))
+    settings = replace(
+        InstrumentSettings(),
+        pins=PinSettings(paddle_connected=False),
+        valve=ValveSettings(actuator=ActuatorKind.NONE),
+    )
+    controller = controller_with(replace(settings, calibrations=FluidCalibrations(liquid)))
+    window = open_window(controller)
+    target = tmp_path / "corridas.csv"
+    window.calibration_runs_panel.export_to(target)
+    lines = target.read_text(encoding="utf-8-sig").splitlines()
+    assert lines[0].split(";")[:3] == ["#", "Volumen (mL)", "Duración (s)"]
+    assert "Pulsos pal." not in lines[0]
+    assert lines[2].split(";")[-1] == "Prueba"
+
+
+def test_export_dialog_asks_for_the_separator_only_for_csv(application):
+    dialog = ExportDialog()
+    assert dialog.suffix == ".csv"
+    assert dialog.chosen_delimiter == ";"
+    dialog.format.setCurrentIndex(1)
+    assert dialog.suffix == ".xlsx"
+    assert not dialog.delimiter.isVisibleTo(dialog)
+
+
+def test_stopped_plot_shows_the_whole_history_and_keeps_measuring(application):
+    controller = controller_with(simulated_settings())
+    window = open_window(controller)
+    charts = window.live_charts
+    controller.connect_board()
+    run_simulator(controller, 900)
+    charts._redraw()
+    left, right = charts.flow_plot.viewRange()[0]
+    assert right - left == pytest.approx(60, abs=1)
+    charts.pause_button.click()
+    assert charts.pause_button.text() == "Seguir midiendo"
+    left, right = charts.flow_plot.viewRange()[0]
+    assert left <= charts.times[0] + 1
+    measured = len(charts.times)
+    run_simulator(controller, 10)
+    assert len(charts.times) > measured
+    charts.pause_button.click()
+    assert charts.pause_button.text() == "Detener gráfica"
+    controller.shutdown()
+
+
+def test_calibration_tool_switches_models_shows_r_squared_and_finds_clicked_runs(application):
+    settings = replace(
+        simulated_settings(),
+        pins=PinSettings(paddle_connected=False),
+        valve=ValveSettings(actuator=ActuatorKind.NONE),
+    )
+    controller = controller_with(settings)
+    window = open_window(controller)
+    session = controller.session
+    for number, (volume, pulses) in enumerate(((20.0, 25), (40.0, 125), (60.0, 225)), start=1):
+        session.runs.append(FlowRun(number, 0, 2.0, 0, pulses, volume_ml=volume))
+    controller.runs_changed.emit()
+    plot = window.calibration_plot
+    plot.model.setCurrentIndex(plot.model.findData(CalibrationModel.LINEAR))
+    assert "R^2" in plot.fit_labels[FlowChannel.REFERENCE].expression
+    plot._save()
+    saved = controller.settings.calibration.reference
+    assert saved.model is CalibrationModel.LINEAR
+    assert saved.coefficients == pytest.approx((-75.0, 5.0))
+    plot.model.setCurrentIndex(plot.model.findData(CalibrationModel.CUSTOM))
+    plot.formula.setText("a*b")
+    plot.formula.editingFinished.emit()
+    assert plot.formula_issue.text()
+    plot.run_selected.emit(2)
+    table = window.calibration_runs_panel.table
+    assert table.item(table.currentRow(), 0).text() == "2"
+    plot.highlight_run(2)
+    assert "#2" in plot.selection_label.textItem.toPlainText()
+
+
+def test_units_from_settings_change_readings_tables_and_volume_entry(application):
+    settings = replace(
+        simulated_settings(),
+        pins=PinSettings(paddle_connected=False),
+        valve=ValveSettings(actuator=ActuatorKind.NONE),
+        calibrations=FluidCalibrations(CalibrationSettings(reference=ChannelCalibration(5.0))),
+    )
+    controller = controller_with(settings)
+    window = open_window(controller)
+    panel = window.settings_panel
+    panel.volume_unit.setCurrentIndex(panel.volume_unit.findData(VolumeUnit.US_GALLON))
+    panel.time_unit.setCurrentIndex(panel.time_unit.findData(TimeUnit.MINUTE))
+    panel._save()
+    assert controller.settings.units == UnitSettings(VolumeUnit.US_GALLON, TimeUnit.MINUTE)
+    controller.connect_board()
+    run_simulator(controller, 30)
+    assert window.metrics.reference.unit.text() == "gal/min"
+    assert window.live_charts.flow_plot.getAxis("left").labelText == "gal/min"
+    controller.session.runs.append(FlowRun(1, 0, 2.0, 0, 300))
+    controller.runs_changed.emit()
+    table = window.runs_panel.table
+    assert table.horizontalHeaderItem(2).text() == "Volumen (gal)"
+    table.item(0, 2).setText("0,5")
+    assert controller.session.runs[0].volume_ml == pytest.approx(1892.705892)
+    controller.shutdown()

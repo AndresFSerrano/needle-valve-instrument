@@ -1,8 +1,37 @@
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractItemView, QComboBox, QFrame, QHeaderView, QLabel, QTableWidget, QVBoxLayout
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QAbstractSpinBox,
+    QComboBox,
+    QFrame,
+    QHeaderView,
+    QLabel,
+    QTableWidget,
+    QVBoxLayout,
+)
 
 from needle_valve_instrument.domain.settings import FlowChannel
 from needle_valve_instrument.ui.formatting import CHANNEL_NAMES
+
+
+class WheelToScroll(QObject):
+    def __init__(self, scroll_bar, parent=None):
+        super().__init__(parent)
+        self.scroll_bar = scroll_bar
+
+    def eventFilter(self, watched, event):
+        if event.type() != QEvent.Type.Wheel or watched.hasFocus():
+            return False
+        QCoreApplication.sendEvent(self.scroll_bar, event)
+        return True
+
+
+def scroll_wheel_past_inputs(container, scroll_bar):
+    guard = WheelToScroll(scroll_bar, container)
+    for widget in (*container.findChildren(QAbstractSpinBox), *container.findChildren(QComboBox)):
+        widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        widget.installEventFilter(guard)
+    return guard
 
 
 class Card(QFrame):

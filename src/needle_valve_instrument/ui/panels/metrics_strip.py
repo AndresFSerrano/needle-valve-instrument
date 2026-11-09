@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-from needle_valve_instrument.domain.settings import FlowChannel
+from needle_valve_instrument.domain.settings import FlowChannel, has_encoder, has_valve
 from needle_valve_instrument.ui.formatting import decimal, flow_text
 from needle_valve_instrument.ui.widgets import MetricCard
 
@@ -27,7 +27,7 @@ class MetricsStrip(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
-        cards = (
+        self.cards = (
             self.reference,
             self.paddle,
             self.difference,
@@ -38,16 +38,35 @@ class MetricsStrip(QWidget):
             self.encoder,
             self.lost,
         )
-        for card in cards:
-            layout.addWidget(card)
+        for card in self.cards:
+            layout.addWidget(card, 1)
+        layout.addStretch(0)
         controller.updated.connect(self.show_update)
+        controller.settings_changed.connect(self.show_parts)
+        self.show_parts(controller.settings)
+
+    def show_parts(self, settings):
+        paddle = settings.pins.paddle_connected
+        for card in (self.paddle, self.difference, self.beam, self.threshold):
+            card.setVisible(paddle)
+        valve = has_valve(settings)
+        self.position.setVisible(valve)
+        self.motor.setVisible(valve)
+        encoder = has_encoder(settings)
+        self.encoder.setVisible(encoder)
+        self.lost.setVisible(encoder)
+        hidden = sum(1 for card in self.cards if card.isHidden())
+        self.layout().setStretch(len(self.cards), hidden)
 
     def show_update(self, update):
         settings = self.controller.settings
         readings = self.controller.live_readings(update)
         calibration = settings.calibration
-        self.reference.show_value(*flow_text(readings.reference_hz, calibration.for_channel(FlowChannel.REFERENCE)))
-        self.paddle.show_value(*flow_text(readings.paddle_hz, calibration.for_channel(FlowChannel.PADDLE)))
+        units = settings.units
+        reference = calibration.for_channel(FlowChannel.REFERENCE)
+        paddle = calibration.for_channel(FlowChannel.PADDLE)
+        self.reference.show_value(*flow_text(readings.reference_hz, reference, units))
+        self.paddle.show_value(*flow_text(readings.paddle_hz, paddle, units))
         self.difference.show_value(_optional(readings.difference_percent, 1), "%")
         self.beam.show_value(str(update.sample.beam), f"A{settings.pins.beam_channel}")
         self.threshold.show_value(str(update.sample.threshold), f"A{settings.pins.threshold_channel}")

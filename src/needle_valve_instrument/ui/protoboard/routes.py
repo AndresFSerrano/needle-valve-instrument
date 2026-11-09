@@ -19,12 +19,13 @@ THRESHOLD_LANE = (456.0, 750.0, 806.0)
 BEAM_LANE = (463.0, 735.0, 790.0)
 REFERENCE_LANE_Y = 470.0
 PADDLE_LANE_Y = 477.0
-ENCODER_SIGNAL_LANES = {"A": (484.0, 769.0), "B": (491.0, 762.0)}
+ENCODER_SIGNAL_LANES = {"A": (484.0, 769.0), "B": (491.0, 762.0), "D0": (484.0, 769.0)}
 MOTOR_LANES_Y = (528.0, 521.0, 514.0, 507.0)
 POWER_BOTTOM_Y = 806.0
 GROUND_BOTTOM_Y = 790.0
 SUPPLY_LANES_Y = {"+": 564.0, "−": 576.0}
 BRIDGE_LIFT = 11.0
+DIRECT_FLOW_LANES = {"rojo": (955.0, POWER_BOTTOM_Y), "negro": (945.0, GROUND_BOTTOM_Y), "amarillo": (935.0, 470.0)}
 
 
 def _is_on_board(terminal):
@@ -40,6 +41,8 @@ def wire_route(wire, actuator):
     end = terminal_point(wire.end, actuator)
     if _is_on_board(wire.start) and _is_on_board(wire.end):
         return [start, end]
+    if _is_device(wire.start, Device.FLOW_SENSOR) and _is_device(wire.end, Device.ARDUINO):
+        return _route_flow_to_arduino(wire, start, end)
     if _is_device(wire.end, Device.ENCODER):
         return _route_to_encoder(wire, start, end)
     if _is_device(wire.end, Device.ARDUINO):
@@ -122,6 +125,11 @@ def _route_from_flow_sensor(wire, start, end):
         QPointF(end.x(), REFERENCE_LANE_Y),
         end,
     ]
+
+
+def _route_flow_to_arduino(wire, start, end):
+    lane_x, bottom = DIRECT_FLOW_LANES[wire.start.name]
+    return [start, QPointF(lane_x, start.y()), QPointF(lane_x, bottom), QPointF(end.x(), bottom), end]
 
 
 def _route_arduino_to_driver(wire, start, end):

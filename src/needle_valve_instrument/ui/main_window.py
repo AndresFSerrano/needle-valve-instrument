@@ -7,16 +7,19 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSplitter,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from needle_valve_instrument.application.ports import LinkState
-from needle_valve_instrument.domain.settings import SIMULATOR_PORT
-from needle_valve_instrument.ui.panels.analysis_plots import CalibrationPlot, ComparisonPlot, ValveCurvePlot
-from needle_valve_instrument.ui.panels.control_panel import ControlPanel
+from needle_valve_instrument.domain.settings import SIMULATOR_PORT, has_valve
+from needle_valve_instrument.ui.panels.analysis_plots import ComparisonPlot, ValveCurvePlot
+from needle_valve_instrument.ui.panels.calibration_plot import CalibrationPlot
+from needle_valve_instrument.ui.panels.fluid_selector import FluidSelector
 from needle_valve_instrument.ui.panels.live_charts import LiveCharts
 from needle_valve_instrument.ui.panels.metrics_strip import MetricsStrip
+from needle_valve_instrument.ui.panels.mode_panel import ModePanel
 from needle_valve_instrument.ui.panels.motor_panel import MotorPanel
 from needle_valve_instrument.ui.panels.runs_panel import RunsPanel
 from needle_valve_instrument.ui.panels.settings_panel import SettingsPanel
@@ -25,8 +28,11 @@ from needle_valve_instrument.ui.panels.wiring_panel import WiringPanel
 APPLICATION_TITLE = "Instrumento de flujo"
 MESSAGE_TIMEOUT_MS = 6000
 LEFT_COLUMN_WIDTH = 320
-CENTER_COLUMN_SHARE = 700
-RIGHT_COLUMN_SHARE = 860
+LIVE_CHARTS_SHARE = 900
+RUNS_SHARE = 640
+MEASUREMENT_TAB = "Medición"
+CALIBRATION_TAB = "Calibración"
+SETTINGS_TAB = "Configuración"
 STATE_TEXTS = {
     LinkState.DISCONNECTED: "Sin conexión",
     LinkState.CONNECTING: "Conectando…",
@@ -43,38 +49,35 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(APPLICATION_TITLE)
         self.resize(1500, 900)
         self.metrics = MetricsStrip(controller)
+        self.mode_panel = ModePanel(controller)
         self.motor_panel = MotorPanel(controller)
-        self.control_panel = ControlPanel(controller)
         self.live_charts = LiveCharts(controller)
         self.calibration_plot = CalibrationPlot(controller)
         self.comparison_plot = ComparisonPlot(controller)
         self.valve_plot = ValveCurvePlot(controller)
         self.runs_panel = RunsPanel(controller)
+        self.calibration_runs_panel = RunsPanel(controller, calibration_view=True)
+        self.calibration_plot.run_selected.connect(self.calibration_runs_panel.select_run)
+        self.calibration_runs_panel.run_selected.connect(self.calibration_plot.highlight_run)
         self.wiring_panel = WiringPanel(controller)
         self.settings_panel = SettingsPanel(controller)
-        self.settings_panel.setVisible(False)
         central = QWidget()
         root = QVBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         root.addWidget(self._build_header())
-        body = QHBoxLayout()
-        body.setContentsMargins(10, 10, 10, 10)
-        body.setSpacing(10)
-        body.addLayout(self._build_workspace(), 1)
-        body.addWidget(self.settings_panel)
-        root.addLayout(body, 1)
+        root.addLayout(self._build_workspace(), 1)
         self.setCentralWidget(central)
         self.message_timer = QTimer(self)
         self.message_timer.setSingleShot(True)
         self.message_timer.timeout.connect(self._clear_message)
-        self.wiring_panel.enlarge_toggled.connect(self._enlarge_wiring)
         controller.state_changed.connect(self.show_state)
         controller.settings_changed.connect(self._settings_changed)
         controller.recording_changed.connect(self._recording_changed)
         controller.firmware_busy.connect(self._firmware_busy)
         controller.message.connect(self.show_message)
         self.show_state(controller.state)
+        self.show_parts(controller.settings)
 
     def _build_header(self):
         header = QFrame()
@@ -85,11 +88,12 @@ class MainWindow(QMainWindow):
         title.setObjectName("appTitle")
         self.status = QLabel("")
         self.status.setObjectName("muted")
+        self.simulated_badge = QLabel("Simulado")
+        self.simulated_badge.setObjectName("simulatedBadge")
+        self.simulated_badge.setVisible(False)
+        self.fluid_selector = FluidSelector(self.controller)
         self.message_label = QLabel("")
         self.message_label.setObjectName("muted")
-        self.settings_button = QPushButton("Configuración")
-        self.settings_button.setCheckable(True)
-        self.settings_button.toggled.connect(self.settings_panel.setVisible)
         self.firmware_button = QPushButton("Cargar programa")
         self.firmware_button.clicked.connect(self._load_firmware)
         self.record_button = QPushButton("Tomar datos")
@@ -101,9 +105,12 @@ class MainWindow(QMainWindow):
         layout.addWidget(title)
         layout.addSpacing(14)
         layout.addWidget(self.status)
+        layout.addSpacing(8)
+        layout.addWidget(self.simulated_badge)
+        layout.addSpacing(14)
+        layout.addWidget(self.fluid_selector)
         layout.addStretch(1)
         layout.addWidget(self.message_label)
-        layout.addWidget(self.settings_button)
         layout.addWidget(self.firmware_button)
         layout.addWidget(self.record_button)
         layout.addWidget(self.connect_button)
@@ -111,63 +118,78 @@ class MainWindow(QMainWindow):
 
     def _build_workspace(self):
         workspace = QVBoxLayout()
+        workspace.setContentsMargins(10, 10, 10, 10)
         workspace.setSpacing(10)
         workspace.addWidget(self.metrics)
-        columns = QHBoxLayout()
-        columns.setSpacing(10)
-        columns.addWidget(self._build_left_column())
-        self.main_splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.center_column = self._build_center_column()
-        self.main_splitter.addWidget(self.center_column)
-        self.main_splitter.addWidget(self._build_right_column())
-        self.main_splitter.setStretchFactor(0, 1)
-        self.main_splitter.setStretchFactor(1, 1)
-        self.main_splitter.setSizes([CENTER_COLUMN_SHARE, RIGHT_COLUMN_SHARE])
-        columns.addWidget(self.main_splitter, 1)
-        workspace.addLayout(columns, 1)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._build_measurement_tab(), MEASUREMENT_TAB)
+        self.tabs.addTab(self._build_calibration_tab(), CALIBRATION_TAB)
+        self.tabs.addTab(self._build_settings_tab(), SETTINGS_TAB)
+        workspace.addWidget(self.tabs, 1)
         return workspace
 
-    def _build_left_column(self):
+    def _build_measurement_tab(self):
+        tab = QWidget()
+        layout = QHBoxLayout(tab)
+        layout.setContentsMargins(0, 10, 0, 0)
+        layout.setSpacing(10)
+        layout.addWidget(self._build_controls_column())
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.addWidget(self.live_charts)
+        splitter.addWidget(self.runs_panel)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([LIVE_CHARTS_SHARE, RUNS_SHARE])
+        layout.addWidget(splitter, 1)
+        return tab
+
+    def _build_controls_column(self):
         content = QWidget()
         layout = QVBoxLayout(content)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
+        layout.addWidget(self.mode_panel)
         layout.addWidget(self.motor_panel)
-        layout.addWidget(self.control_panel)
         layout.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFixedWidth(LEFT_COLUMN_WIDTH)
         scroll.setWidget(content)
+        self.controls_column = scroll
         return scroll
 
-    def _build_center_column(self):
+    def _build_calibration_tab(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(0, 10, 0, 0)
         splitter = QSplitter(Qt.Orientation.Vertical)
-        splitter.addWidget(self.live_charts)
-        analysis = QSplitter(Qt.Orientation.Horizontal)
-        analysis.addWidget(self.calibration_plot)
-        analysis.addWidget(self.comparison_plot)
-        analysis.addWidget(self.valve_plot)
-        splitter.addWidget(analysis)
+        plots = QSplitter(Qt.Orientation.Horizontal)
+        plots.addWidget(self.calibration_plot)
+        plots.addWidget(self.comparison_plot)
+        plots.addWidget(self.valve_plot)
+        splitter.addWidget(plots)
+        splitter.addWidget(self.calibration_runs_panel)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
-        return splitter
+        layout.addWidget(splitter)
+        return tab
 
-    def _build_right_column(self):
-        splitter = QSplitter(Qt.Orientation.Vertical)
-        splitter.addWidget(self.wiring_panel)
-        splitter.addWidget(self.runs_panel)
-        splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(1, 2)
-        self.right_column = splitter
-        return splitter
+    def _build_settings_tab(self):
+        tab = QWidget()
+        layout = QHBoxLayout(tab)
+        layout.setContentsMargins(0, 10, 0, 0)
+        layout.setSpacing(10)
+        layout.addWidget(self.wiring_panel, 1)
+        layout.addWidget(self.settings_panel)
+        return tab
 
     def show_state(self, state):
         text = STATE_TEXTS[state]
         if state is LinkState.READY:
             text = f"{text} · {self.controller.settings.board.port}"
         self.status.setText(text)
+        self.simulated_badge.setVisible(self.controller.is_simulated)
         self.connect_button.setText("Desconectar" if self.controller.is_connected else "Conectar")
 
     def show_message(self, text):
@@ -178,12 +200,15 @@ class MainWindow(QMainWindow):
         self.controller.shutdown()
         super().closeEvent(event)
 
-    def _enlarge_wiring(self, active):
-        self.center_column.setVisible(not active)
-        self.runs_panel.setVisible(not active)
-
-    def _settings_changed(self, _settings):
+    def _settings_changed(self, settings):
         self.show_state(self.controller.state)
+        self.show_parts(settings)
+
+    def show_parts(self, settings):
+        valve = has_valve(settings)
+        self.controls_column.setVisible(valve)
+        self.valve_plot.setVisible(valve)
+        self.comparison_plot.setVisible(settings.pins.paddle_connected)
 
     def _recording_changed(self, recording):
         self.record_button.setChecked(recording)

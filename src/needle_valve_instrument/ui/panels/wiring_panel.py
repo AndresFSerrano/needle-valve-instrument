@@ -1,4 +1,3 @@
-from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from needle_valve_instrument.domain.settings import board_profile
@@ -8,8 +7,6 @@ from needle_valve_instrument.ui.widgets import Card, section_title
 
 
 class WiringPanel(Card):
-    enlarge_toggled = Signal(bool)
-
     def __init__(self, controller, parent=None):
         super().__init__(parent)
         self.plan = None
@@ -23,10 +20,6 @@ class WiringPanel(Card):
         header.addWidget(self.cable_label, 1)
         header.addWidget(self._button("‹", self._previous_wire))
         header.addWidget(self._button("›", self._next_wire))
-        self.enlarge_button = QPushButton("Agrandar")
-        self.enlarge_button.setCheckable(True)
-        self.enlarge_button.toggled.connect(self._enlarge_toggled)
-        header.addWidget(self.enlarge_button)
         layout.addLayout(header)
         self.view = ProtoboardView()
         self.view.wire_clicked.connect(self._show_label)
@@ -61,7 +54,3 @@ class WiringPanel(Card):
     def _show_label(self, number):
         wire = self.plan.wires[number - 1]
         self.cable_label.setText(f"{wire.number}. {wire.start.label} → {wire.end.label}")
-
-    def _enlarge_toggled(self, active):
-        self.enlarge_button.setText("Reducir" if active else "Agrandar")
-        self.enlarge_toggled.emit(active)

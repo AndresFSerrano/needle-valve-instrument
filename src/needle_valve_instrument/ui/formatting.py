@@ -1,6 +1,23 @@
-from needle_valve_instrument.domain.settings import FlowChannel
+from math import floor, isfinite, log10
+
+from needle_valve_instrument.domain.settings import FlowChannel, Fluid, RunPurpose
+from needle_valve_instrument.domain.units import TimeUnit, VolumeUnit
 
 CHANNEL_NAMES = {FlowChannel.REFERENCE: "YF-S401", FlowChannel.PADDLE: "Paletas"}
+FLUID_NAMES = {Fluid.LIQUID: "Líquido", Fluid.GAS: "Gas"}
+PURPOSE_NAMES = {RunPurpose.CALIBRATION: "Calibración", RunPurpose.TEST: "Prueba"}
+VOLUME_UNIT_NAMES = {
+    VolumeUnit.MILLILITER: "mL",
+    VolumeUnit.LITER: "L",
+    VolumeUnit.CUBIC_CENTIMETER: "cm³",
+    VolumeUnit.CUBIC_METER: "m³",
+    VolumeUnit.CUBIC_INCH: "in³",
+    VolumeUnit.CUBIC_FOOT: "ft³",
+    VolumeUnit.US_GALLON: "gal",
+    VolumeUnit.US_FLUID_OUNCE: "fl oz",
+}
+TIME_UNIT_NAMES = {TimeUnit.SECOND: "s", TimeUnit.MINUTE: "min", TimeUnit.HOUR: "h"}
+SIGNIFICANT_FIGURES = 3
 
 
 def decimal(value, digits=2):
@@ -17,7 +34,22 @@ def parse_decimal(text):
         return None
 
 
-def flow_text(rate_hz, calibration):
+def significant(value):
+    if not value or not isfinite(value):
+        return decimal(value, 2)
+    digits = SIGNIFICANT_FIGURES - 1 - floor(log10(abs(value)))
+    return decimal(value, max(0, min(6, digits)))
+
+
+def volume_unit_name(units):
+    return VOLUME_UNIT_NAMES[units.volume]
+
+
+def flow_unit_name(units):
+    return f"{VOLUME_UNIT_NAMES[units.volume]}/{TIME_UNIT_NAMES[units.time]}"
+
+
+def flow_text(rate_hz, calibration, units):
     if calibration is None or calibration.pulses_per_ml <= 0:
         return decimal(rate_hz, 1), "pulsos/s"
-    return decimal(rate_hz / calibration.pulses_per_ml, 2), "mL/s"
+    return significant(units.flow_from_ml_s(rate_hz / calibration.pulses_per_ml)), flow_unit_name(units)

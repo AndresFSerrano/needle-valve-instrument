@@ -1,13 +1,38 @@
+import time
 from collections import deque
 
 import pyqtgraph as pg
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QSplitter, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSplitter, QVBoxLayout, QWidget
 
-from needle_valve_instrument.domain.settings import FlowChannel
-from needle_valve_instrument.ui.theme import BEAM_COLOR, PADDLE_COLOR, REFERENCE_COLOR, THRESHOLD_COLOR, WARNING
+from needle_valve_instrument.domain.settings import flow_channels
+from needle_valve_instrument.ui.formatting import flow_unit_name
+from needle_valve_instrument.ui.theme import (
+    ACCENT,
+    BEAM_COLOR,
+    DANGER,
+    PADDLE_COLOR,
+    REFERENCE_COLOR,
+    THRESHOLD_COLOR,
+    WARNING,
+)
 
-HISTORY = 600
+HISTORY = 4 * 3600 * 10
+LIVE_WINDOW_S = 60
+REDRAW_MS = 200
+TIME_LABEL = "Hora"
+TAKE_LABELS = {True: "Inicio de la toma", False: "Fin de la toma"}
+TAKE_COLORS = {True: ACCENT, False: DANGER}
+PAUSE_TEXTS = {False: "Detener gráfica", True: "Seguir midiendo"}
+
+
+def _clock_plot(title):
+    plot = pg.PlotWidget(title=title, axisItems={"bottom": pg.DateAxisItem()})
+    plot.showGrid(x=True, y=True, alpha=0.2)
+    plot.setDownsampling(auto=True, mode="peak")
+    plot.setClipToView(True)
+    plot.getViewBox().setAutoVisible(y=True)
+    return plot
 
 
 class LiveCharts(QWidget):
@@ -19,7 +44,26 @@ class LiveCharts(QWidget):
         self.paddle = deque(maxlen=HISTORY)
         self.beam = deque(maxlen=HISTORY)
         self.threshold = deque(maxlen=HISTORY)
-        self.plotted_calibration = None
+        self.plotted_state = None
+        self.in_flow_units = False
+        self.flow_factor = 1.0
+        self.setpoint_ml_s = None
+        self.clock_offset = None
+        self.last_t_ms = None
+        self.take_marks = []
+        self.paused = False
+        self.dirty = False
+        self.redraw_timer = QTimer(self)
+        self.redraw_timer.setInterval(REDRAW_MS)
+        self.redraw_timer.timeout.connect(self._redraw_if_dirty)
+        self.redraw_timer.start()
+        self.pause_button = QPushButton(PAUSE_TEXTS[False])
+        self.pause_button.setCheckable(True)
+        self.pause_button.clicked.connect(self.set_paused)
+        toolbar = QHBoxLayout()
+        toolbar.setContentsMargins(0, 0, 0, 0)
+        toolbar.addStretch(1)
+        toolbar.addWidget(self.pause_button)
         splitter = QSplitter(Qt.Orientation.Vertical)
         splitter.addWidget(self._build_flow_plot())
         splitter.addWidget(self._build_signal_plot())
@@ -27,61 +71,114 @@ class LiveCharts(QWidget):
         splitter.setStretchFactor(1, 2)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(splitter)
+        layout.setSpacing(6)
+        layout.addLayout(toolbar)
+        layout.addWidget(splitter, 1)
+        self.signal_plot.setXLink(self.flow_plot)
         controller.updated.connect(self.show_update)
         controller.settings_changed.connect(self._settings_changed)
         controller.setpoint_changed.connect(self.show_setpoint)
+        controller.recording_changed.connect(self.mark_take)
         self._settings_changed()
 
     def _build_flow_plot(self):
-        self.flow_plot = pg.PlotWidget(title="Caudal")
-        self.flow_plot.showGrid(x=True, y=True, alpha=0.2)
-        self.flow_plot.addLegend(offset=(10, 10))
-        self.reference_curve = self.flow_plot.plot(pen=pg.mkPen(REFERENCE_COLOR, width=2), name="YF-S401")
-        self.paddle_curve = self.flow_plot.plot(pen=pg.mkPen(PADDLE_COLOR, width=2), name="Paletas")
+        self.flow_plot = _clock_plot("Caudal")
+        self.legend = self.flow_plot.addLegend(offset=(10, 10))
+        self.reference_curve = self.flow_plot.plot(
+            pen=pg.mkPen(REFERENCE_COLOR, width=2), name="YF-S401", connect="finite"
+        )
+        self.paddle_curve = self.flow_plot.plot(pen=pg.mkPen(PADDLE_COLOR, width=2), name="Paletas", connect="finite")
         self.setpoint_line = pg.InfiniteLine(angle=0, pen=pg.mkPen(WARNING, width=1.5, style=Qt.PenStyle.DashLine))
         self.setpoint_line.setVisible(False)
         self.flow_plot.addItem(self.setpoint_line)
         return self.flow_plot
 
     def _build_signal_plot(self):
-        self.signal_plot = pg.PlotWidget(title="Receptor y umbral")
-        self.signal_plot.showGrid(x=True, y=True, alpha=0.2)
-        self.signal_plot.setLabel("bottom", "Tiempo", "s")
+        self.signal_plot = _clock_plot("Receptor y umbral")
+        self.signal_plot.setLabel("bottom", TIME_LABEL)
         self.signal_plot.setYRange(0, 1023)
-        self.beam_curve = self.signal_plot.plot(pen=pg.mkPen(BEAM_COLOR, width=2))
-        self.threshold_curve = self.signal_plot.plot(pen=pg.mkPen(THRESHOLD_COLOR, width=2))
+        self.beam_curve = self.signal_plot.plot(pen=pg.mkPen(BEAM_COLOR, width=2), connect="finite")
+        self.threshold_curve = self.signal_plot.plot(pen=pg.mkPen(THRESHOLD_COLOR, width=2), connect="finite")
         return self.signal_plot
 
     def show_setpoint(self, value):
+        self.setpoint_ml_s = value
         self.setpoint_line.setVisible(value is not None)
         if value is not None:
-            self.setpoint_line.setValue(value)
+            self.setpoint_line.setValue(value * self.flow_factor)
+
+    def set_paused(self, paused):
+        self.paused = paused
+        self.pause_button.setChecked(paused)
+        self.pause_button.setText(PAUSE_TEXTS[paused])
+        self._redraw()
+        if paused and self.times:
+            self.flow_plot.setXRange(self.times[0], self.times[-1], padding=0.02)
 
     def show_update(self, update):
         readings = self.controller.live_readings(update)
-        both_calibrated = readings.reference_ml_s is not None and readings.paddle_ml_s is not None
-        self.times.append(update.sample.t_ms / 1000)
-        self.reference.append(readings.reference_ml_s if both_calibrated else readings.reference_hz)
-        self.paddle.append(readings.paddle_ml_s if both_calibrated else readings.paddle_hz)
+        self.times.append(self._clock_time(update.sample.t_ms))
+        self.reference.append(self._value(readings.reference_ml_s, readings.reference_hz))
+        self.paddle.append(self._value(readings.paddle_ml_s, readings.paddle_hz))
         self.beam.append(update.sample.beam)
         self.threshold.append(update.sample.threshold)
-        self._redraw()
+        self.dirty = True
+
+    def _redraw_if_dirty(self):
+        if self.dirty:
+            self._redraw()
+
+    def _clock_time(self, t_ms):
+        if self.clock_offset is None or t_ms < self.last_t_ms:
+            self.clock_offset = time.time() - t_ms / 1000
+        self.last_t_ms = t_ms
+        return self.clock_offset + t_ms / 1000
+
+    def mark_take(self, recording):
+        moment = self.times[-1] if self.times else time.time()
+        pen = pg.mkPen(TAKE_COLORS[recording], width=1.5, style=Qt.PenStyle.DashLine)
+        label_options = {"position": 0.92, "color": TAKE_COLORS[recording], "movable": False}
+        line = pg.InfiniteLine(pos=moment, angle=90, pen=pen, label=TAKE_LABELS[recording], labelOpts=label_options)
+        self.flow_plot.addItem(line)
+        self.take_marks.append(line)
+
+    def _value(self, flow, rate):
+        return flow * self.flow_factor if self.in_flow_units and flow is not None else rate
 
     def _settings_changed(self, _settings=None):
-        calibration = self.controller.settings.calibration
-        if calibration == self.plotted_calibration:
+        settings = self.controller.settings
+        channels = flow_channels(settings)
+        state = (settings.calibration, channels, settings.units)
+        if state == self.plotted_state:
             return
-        self.plotted_calibration = calibration
+        self.plotted_state = state
         for series in (self.times, self.reference, self.paddle, self.beam, self.threshold):
             series.clear()
-        calibrated = all(calibration.for_channel(channel) for channel in FlowChannel)
-        self.flow_plot.setLabel("left", "mL/s" if calibrated else "pulsos/s")
+        self.in_flow_units = all(settings.calibration.for_channel(channel) for channel in channels)
+        self.flow_factor = settings.units.flow_from_ml_s(1.0)
+        self.flow_plot.setLabel("left", flow_unit_name(settings.units) if self.in_flow_units else "pulsos/s")
+        self.show_setpoint(self.setpoint_ml_s)
+        paddle = settings.pins.paddle_connected
+        self.paddle_curve.setVisible(paddle)
+        self.legend.setVisible(paddle)
+        self.signal_plot.setVisible(paddle)
+        self.flow_plot.setLabel("bottom", TIME_LABEL)
+        self.flow_plot.getAxis("bottom").showLabel(not paddle)
         self._redraw()
 
     def _redraw(self):
+        self.dirty = False
         times = list(self.times)
+        self._drop_old_marks(times[0] if times else None)
+        if times and not self.paused:
+            self.flow_plot.setXRange(times[-1] - LIVE_WINDOW_S, times[-1], padding=0)
         self.reference_curve.setData(times, list(self.reference))
         self.paddle_curve.setData(times, list(self.paddle))
         self.beam_curve.setData(times, list(self.beam))
         self.threshold_curve.setData(times, list(self.threshold))
+
+    def _drop_old_marks(self, oldest):
+        for line in list(self.take_marks):
+            if oldest is None or line.value() < oldest:
+                self.flow_plot.removeItem(line)
+                self.take_marks.remove(line)
