@@ -4,7 +4,7 @@ Proyecto final de Laboratorio Avanzado I (302711), Universidad de Antioquia, sem
 
 Autores: Andrés Felipe Serrano Barrios y Cristian Alexis Gómez Jaramillo.
 
-Instrumento que abre una válvula de aguja con un motor de paso y mide el caudal resultante. Compara un sensor de paletas construido en el proyecto con un YF-S401 comercial, usando una probeta como referencia de volumen. La primera etapa trabaja con agua. La presión se agregará después con el sensor disponible en la universidad o con un Pirani.
+Instrumento que abre una válvula de aguja con un motor de paso y mide el caudal resultante. Compara un sensor de paletas construido en el proyecto con un YF-S401 comercial, usando una probeta como referencia de volumen. Hasta ahora se calibró el YF-S401 con agua y con aire. La presión se agregará después con el sensor disponible en la universidad o con un Pirani.
 
 ![Pantalla de la aplicación, con datos del simulador](docs/pantalla.png)
 
@@ -15,23 +15,29 @@ Instrumento que abre una válvula de aguja con un motor de paso y mide el caudal
 | Parte | Elemento | Función |
 |---|---|---|
 | Variable de acción | Motor de paso de 2048 pasos por vuelta, driver de 4 fases | Mueve la válvula en un recorrido de 2,5 vueltas |
-| Posición | Encoder de cuadratura | Compara el giro real con los pasos ordenados |
+| Posición | Encoder de un canal: sensor óptico de ranura y engranaje en el eje del motor | Compara el giro real con los pasos ordenados |
 | Sensor construido | Rotor de paletas, LED y receptor infrarrojos, comparador LM358 | Cuenta el paso de cada paleta por el haz |
 | Sensor de referencia | YF-S401 | Cuenta pulsos proporcionales al caudal |
-| Referencia de volumen | Probeta de 250 mL y jeringa de 60 mL | Calibra los dos sensores |
+| Referencia de volumen | Probeta de 250 mL y jeringa de 60 mL | Calibra los sensores con líquido y con gas |
 | Control | Arduino Uno | Mide, mueve el motor y envía los datos por USB |
 
 ## Modelo
 
-Cada corrida entrega los pulsos *N* de un sensor y el volumen *V* leído en la probeta. La calibración ajusta una recta por el origen:
+Cada corrida entrega los pulsos *N* de un sensor y su volumen *V*. La calibración ajusta por mínimos cuadrados el modelo elegido: proporcional, lineal, polinomio de grado 2 o 3, o una fórmula propia con parámetros *θ*:
+
+![N = k V; N = k V + b; N = suma de a_j V^j hasta 3; N = f(V; θ)](docs/formulas/modelos.png)
+
+En el modelo proporcional, *k* y su incertidumbre son la mayor entre la dispersión del ajuste y el límite de lectura de la probeta, con resolución *δV*:
 
 ![N = k V; k = suma de V por N sobre suma de V al cuadrado](docs/formulas/calibracion.png)
 
-La incertidumbre de *k* es la mayor entre la dispersión del ajuste y el límite de lectura de la probeta, con resolución *δV*:
-
 ![u(k) = máximo entre la dispersión del ajuste y el límite de lectura](docs/formulas/incertidumbre.png)
 
-El caudal *Q* sale de la frecuencia de pulsos *f* como *Q = f / k*. Los dos sensores se comparan con la pendiente *m* y la diferencia *Δ*. El error de cada sensor frente a la probeta es *ε*:
+En los demás modelos, las incertidumbres salen de la covarianza del ajuste. La fórmula propia se ajusta por mínimos cuadrados no lineales desde varios puntos de partida. La calidad del ajuste se mide con *R²*, y el caudal *Q* sale de la frecuencia de pulsos *f* dividida por la pendiente del modelo en el volumen medio de la calibración:
+
+![R² = 1 − suma de residuos al cuadrado sobre la variación total; Q = f / N'(V medio)](docs/formulas/ajuste.png)
+
+El volumen de una corrida se obtiene invirtiendo el modelo. Cada fluido, líquido o gas, tiene su propia calibración. Los dos sensores se comparan con la pendiente *m* y la diferencia *Δ*. El error de cada sensor frente a la probeta es *ε*:
 
 ![Comparación entre sensores y error frente a la probeta](docs/formulas/comparacion.png)
 
@@ -39,9 +45,9 @@ La posición *p* de la válvula equivale a *n* vueltas y *s* pasos:
 
 ![n = n máximo sobre p máximo por p; s = n por pasos por vuelta](docs/formulas/valvula.png)
 
-El control de caudal corrige la posición cuando el error supera una banda muerta, con ganancia *G* y caudal deseado *Q\**:
+En modo automático la aplicación lleva el caudal *Q* al caudal deseado *Q\** moviendo la válvula con pasos *Δp*. El primer paso es un cuarto del recorrido. Cada vez que el caudal pasa al otro lado de *Q\** el paso se reduce a la mitad, y mientras sigue del mismo lado crece un 20 %. La válvula se detiene cuando el error queda dentro de la tolerancia *δQ*, que es el 5 % de *Q\** o la resolución del sensor en la ventana *τ* si esta es mayor, y vuelve a moverse cuando el error supera el doble de *δQ*. Entre una corrección y la siguiente espera el mismo tiempo que el barrido en cada posición:
 
-![p siguiente = p actual + G por el error de caudal](docs/formulas/control.png)
+![p siguiente = p actual + Δp por el signo del error; tolerancia = máximo entre 5 % de Q* y 1/(k τ)](docs/formulas/control.png)
 
 ## Instalación
 
@@ -67,19 +73,27 @@ En Linux, el usuario debe pertenecer al grupo `dialout` para abrir el puerto ser
 
 ## Uso
 
-Toda la aplicación está en una sola pantalla y funciona aunque falte alguna parte del montaje.
+La aplicación funciona aunque falte alguna parte del montaje y tiene tres pestañas:
+
+| Pestaña | Contenido |
+|---|---|
+| Medición | Modo y caudal deseado, motor y válvula, gráfica en vivo con la hora y corridas |
+| Calibración | Modelo de calibración con R², comparación entre sensores, curva de la válvula y corridas con su uso |
+| Configuración | Partes conectadas, conexiones cable por cable, placa, pines, motor, encoder, unidades y carpeta de datos |
 
 1. **Conectar** detecta la placa. Si aún no tiene el programa, **Cargar programa** lo instala.
-2. **Protoboard** dibuja las conexiones según la configuración, cable por cable.
-3. Cada paso de agua aparece como una corrida. En la tabla se escribe el volumen leído en la probeta.
-4. **Guardar**, en la gráfica de calibración, fija los pulsos por mL de los dos sensores.
+2. En Configuración, **Partes conectadas** marca lo que está montado, y lo demás desaparece de la pantalla y del esquema. Con solo el YF-S401, sus tres cables van directo al Arduino. **Unidades** fija el volumen (mL, L, cm³, m³, in³, ft³, gal o fl oz) y el tiempo (s, min o h), y el caudal se muestra en volumen por tiempo.
+3. **Líquido** o **Gas**, en el encabezado, elige el fluido de trabajo.
+4. **Modo** define quién mueve la válvula. En **Manual** la mueven los mandos de **Motor y válvula**. En **Automático** solo se elige el sensor y el caudal deseado. La aplicación mueve la válvula hasta alcanzarlo, necesita la calibración guardada de ese sensor y bloquea los mandos manuales.
 5. **Motor y válvula** mueve el motor por pasos, vueltas o posición. **Iniciar barrido** recorre todas las posiciones con una espera fija y regresa a cero.
-6. **Tomar datos** guarda la toma en `datos/`.
-7. **Configuración** cambia la placa, el puerto, los pines, el motor, el encoder y la carpeta de datos.
+6. Cada paso de fluido aparece como una corrida. La corrida se cierra tras una pausa de más de 2 s o cuando la válvula empieza a moverse, y queda con su posición y su fluido. En la tabla se escribe el volumen, y la columna **Uso** la marca como **Calibración** o **Prueba**. **Exportar** guarda la tabla en CSV, con el separador elegido, o en Excel.
+7. En la pestaña Calibración se elige el modelo y se ven sus coeficientes y su R². Al pulsar un punto se marca su corrida en la tabla, y **Descartar** la quita del ajuste. **Guardar** fija el modelo con sus corridas, que se pueden revisar al abrir de nuevo la aplicación.
+8. La gráfica en vivo usa la hora del computador y marca el inicio y el fin de cada toma. **Detener gráfica** muestra todo lo medido, hasta unas cuatro horas, sin dejar de medir.
+9. **Tomar datos** guarda la toma en `datos/`.
 
-El puerto `simulador` permite usar la aplicación sin hardware.
+El puerto `simulador` permite usar la aplicación sin hardware. Da un caudal continuo que sigue la apertura de la válvula, y la pantalla lo marca como **Simulado**.
 
-Cada toma genera tres archivos: `muestras_<fecha>.csv`, `corridas_<fecha>.csv` y `configuracion_<fecha>.json`, con la configuración usada.
+Cada toma genera tres archivos: `muestras_<fecha>.csv`, `corridas_<fecha>.csv`, con el fluido y el uso de cada corrida, y `configuracion_<fecha>.json`, con la configuración usada. Estos archivos guardan siempre mL y segundos. Los del simulador llevan además el prefijo `simulado_`.
 
 ## Protocolo serie
 
@@ -95,6 +109,8 @@ Texto a 115200 baudios, una orden por línea.
 | `STP` | Detiene el motor |
 | `ZER` | Fija el cero del motor y del encoder |
 | `RST` | Pone en cero los contadores de pulsos |
+
+En `CFG`, `<motor>` es 0 sin motor, 1 para STEP/DIR y 2 para 4 fases. `<encoder>` es 0 sin encoder, 1 de cuadratura y 2 de un canal. El de un canal usa solo `<a>`, cuenta un flanco por diente y toma el sentido del motor.
 
 La placa responde cada 100 ms con `S <t_ms> <a0> <a1> <paletas> <yf> <pasos> <estado> <encoder>`. El motor avanza sin bloquear el programa, así que las lecturas siguen llegando mientras gira.
 
@@ -116,4 +132,6 @@ Las pruebas se corren con `python -m pytest`.
 
 ## Estado
 
-Probado en Windows con un Arduino Uno, sin sensores ni motor conectados, y con el simulador. Falta validar con el motor y el encoder reales, medir con agua y probar en Linux y Mac.
+Probado en Windows con un Arduino Uno y el YF-S401, y con el simulador. Con agua, el YF-S401 dio *k* = 4,87 ± 0,10 pulsos por mL con el modelo proporcional. Con aire empujado por jeringa, los pulsos siguen *N* = *k* (*V* − *V₀*), con *k* = 5,05 ± 0,19 pulsos por mL y *V₀* ≈ 14 mL. La pendiente coincide con la del agua, y *V₀* es el aire que pasa al arrancar y al terminar cada empujón sin mover la turbina, porque el roce del eje la mantiene quieta hasta que el caudal supera un mínimo.
+
+Falta validar con el motor, el encoder y el sensor de paletas reales, y probar en Linux y Mac.
