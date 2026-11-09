@@ -29,10 +29,63 @@ from needle_valve_instrument.domain.settings import (
 from needle_valve_instrument.domain.units import TimeUnit, UnitSettings, VolumeUnit
 
 APPLICATION_NAME = "needle-valve-instrument"
+SHARED_FILE_NAME = "instrument.json"
+MACHINE_KEYS = {
+    "board": ("port",),
+    "storage": ("arduino_cli_path",),
+    "measurement": ("fluid",),
+    "units": ("volume", "time"),
+}
 
 
 def default_settings_path():
     return user_config_path(APPLICATION_NAME, appauthor=False) / "settings.json"
+
+
+def default_shared_path():
+    root = Path(__file__).resolve().parents[3]
+    base = root if (root / "pyproject.toml").exists() else Path.cwd()
+    return base / "config" / SHARED_FILE_NAME
+
+
+def split_settings(data):
+    shared = {section: dict(values) if isinstance(values, dict) else values for section, values in data.items()}
+    machine = {}
+    for section, names in MACHINE_KEYS.items():
+        values = shared.get(section)
+        if not isinstance(values, dict):
+            continue
+        for name in names:
+            if name in values:
+                machine.setdefault(section, {})[name] = values.pop(name)
+        if not values:
+            del shared[section]
+    return shared, machine
+
+
+def merge_settings(shared, machine):
+    if not shared:
+        return machine
+    merged = {section: dict(values) if isinstance(values, dict) else values for section, values in shared.items()}
+    for section, names in MACHINE_KEYS.items():
+        stored = machine.get(section)
+        if not isinstance(stored, dict):
+            continue
+        for name in names:
+            if name in stored:
+                merged.setdefault(section, {})[name] = stored[name]
+    return merged
+
+
+def _read(path):
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def _plain(value):
@@ -148,14 +201,22 @@ def settings_from_dict(data):
 
 
 class JsonSettingsStore(SettingsStore):
-    def __init__(self, path=None):
+    def __init__(self, path=None, shared_path=None):
         self.path = Path(path) if path else default_settings_path()
+        if shared_path:
+            self.shared_path = Path(shared_path)
+        elif path:
+            self.shared_path = self.path.with_name(SHARED_FILE_NAME)
+        else:
+            self.shared_path = default_shared_path()
 
     def load(self):
-        if not self.path.exists():
+        data = merge_settings(_read(self.shared_path), _read(self.path))
+        if not data:
             return InstrumentSettings()
-        return settings_from_dict(json.loads(self.path.read_text(encoding="utf-8")))
+        return settings_from_dict(data)
 
     def save(self, settings):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(settings_to_dict(settings), indent=2), encoding="utf-8")
+        shared, machine = split_settings(settings_to_dict(settings))
+        _write(self.shared_path, shared)
+        _write(self.path, machine)

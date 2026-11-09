@@ -1,0 +1,230 @@
+{
+  "board": {
+    "fqbn": "arduino:avr:uno",
+    "baud": 115200
+  },
+  "pins": {
+    "paddle": 2,
+    "reference": 3,
+    "beam_channel": 0,
+    "threshold_channel": 1,
+    "paddle_connected": false
+  },
+  "valve": {
+    "actuator": "none",
+    "turns": 2.5,
+    "positions": 10,
+    "sweep_dwell_s": 5.0,
+    "motor": {
+      "pins": [
+        8,
+        9,
+        10,
+        11
+      ],
+      "steps_per_revolution": 2048,
+      "microsteps": 1,
+      "step_interval_us": 2441,
+      "inverted": false
+    }
+  },
+  "encoder": {
+    "kind": "none",
+    "pin_a": 4,
+    "pin_b": 5,
+    "counts_per_turn": 80,
+    "inverted": false
+  },
+  "measurement": {
+    "run_channel": "reference",
+    "run_quiet_ms": 2000,
+    "min_run_pulses": 5,
+    "rate_window_ms": 1000,
+    "volume_resolution_ml": 2.0
+  },
+  "calibrations": {
+    "liquid": {
+      "paddle": null,
+      "reference": {
+        "pulses_per_ml": 4.87,
+        "uncertainty": 0.10184410744968125,
+        "runs": [
+          {
+            "number": 3,
+            "duration_s": 21.8,
+            "paddle_pulses": 0,
+            "reference_pulses": 283,
+            "volume_ml": 60.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 4,
+            "duration_s": 14.6,
+            "paddle_pulses": 0,
+            "reference_pulses": 273,
+            "volume_ml": 60.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 5,
+            "duration_s": 16.0,
+            "paddle_pulses": 0,
+            "reference_pulses": 298,
+            "volume_ml": 60.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 7,
+            "duration_s": 17.6,
+            "paddle_pulses": 0,
+            "reference_pulses": 305,
+            "volume_ml": 60.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 9,
+            "duration_s": 16.3,
+            "paddle_pulses": 0,
+            "reference_pulses": 302,
+            "volume_ml": 60.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 10,
+            "duration_s": 17.2,
+            "paddle_pulses": 0,
+            "reference_pulses": 298,
+            "volume_ml": 60.0,
+            "purpose": "test"
+          }
+        ],
+        "model": "proportional",
+        "coefficients": [],
+        "coefficient_uncertainties": [],
+        "r_squared": null,
+        "formula": "",
+        "volume_scale": 1.0
+      }
+    },
+    "gas": {
+      "paddle": null,
+      "reference": {
+        "pulses_per_ml": 5.0514018691588785,
+        "uncertainty": 0.189014388318528,
+        "runs": [
+          {
+            "number": 5,
+            "duration_s": 5.0,
+            "paddle_pulses": 0,
+            "reference_pulses": 230,
+            "volume_ml": 60.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 6,
+            "duration_s": 4.9,
+            "paddle_pulses": 0,
+            "reference_pulses": 234,
+            "volume_ml": 60.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 7,
+            "duration_s": 5.2,
+            "paddle_pulses": 0,
+            "reference_pulses": 226,
+            "volume_ml": 60.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 8,
+            "duration_s": 5.2,
+            "paddle_pulses": 0,
+            "reference_pulses": 235,
+            "volume_ml": 60.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 11,
+            "duration_s": 1.7,
+            "paddle_pulses": 0,
+            "reference_pulses": 33,
+            "volume_ml": 20.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 12,
+            "duration_s": 1.7,
+            "paddle_pulses": 0,
+            "reference_pulses": 29,
+            "volume_ml": 20.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 13,
+            "duration_s": 1.5,
+            "paddle_pulses": 0,
+            "reference_pulses": 19,
+            "volume_ml": 20.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 14,
+            "duration_s": 1.7,
+            "paddle_pulses": 0,
+            "reference_pulses": 33,
+            "volume_ml": 20.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 15,
+            "duration_s": 2.0,
+            "paddle_pulses": 0,
+            "reference_pulses": 31,
+            "volume_ml": 20.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 22,
+            "duration_s": 3.3,
+            "paddle_pulses": 0,
+            "reference_pulses": 103,
+            "volume_ml": 40.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 24,
+            "duration_s": 3.5,
+            "paddle_pulses": 0,
+            "reference_pulses": 128,
+            "volume_ml": 40.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 25,
+            "duration_s": 4.2,
+            "paddle_pulses": 0,
+            "reference_pulses": 149,
+            "volume_ml": 40.0,
+            "purpose": "calibration"
+          }
+        ],
+        "model": "linear",
+        "coefficients": [
+          -72.803738317757,
+          5.0514018691588785
+        ],
+        "coefficient_uncertainties": [
+          7.944602499991553,
+          0.18901438831555814
+        ],
+        "r_squared": 0.9861921070468858,
+        "formula": "",
+        "volume_scale": 1.0
+      }
+    }
+  },
+  "storage": {
+    "data_directory": "datos"
+  }
+}

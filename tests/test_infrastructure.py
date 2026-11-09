@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 
 import pytest
@@ -215,6 +216,43 @@ def test_settings_round_trip(tmp_path):
 
 def test_missing_settings_file_gives_defaults(tmp_path):
     assert JsonSettingsStore(tmp_path / "none.json").load() == InstrumentSettings()
+
+
+def test_calibration_goes_to_the_shared_file_and_the_port_stays_on_the_machine(tmp_path):
+    shared_path = tmp_path / "repo" / "config" / "instrument.json"
+    store = JsonSettingsStore(tmp_path / "pc" / "settings.json", shared_path)
+    settings = replace(
+        motor_settings(),
+        measurement=MeasurementSettings(fluid=Fluid.GAS),
+        calibrations=FluidCalibrations(CalibrationSettings(reference=ChannelCalibration(4.87, 0.1))),
+    )
+    store.save(settings)
+    shared = json.loads(shared_path.read_text(encoding="utf-8"))
+    machine = json.loads(store.path.read_text(encoding="utf-8"))
+    assert shared["calibrations"]["liquid"]["reference"]["pulses_per_ml"] == 4.87
+    assert "port" not in shared["board"]
+    assert "units" not in shared
+    assert machine == {
+        "board": {"port": "COM9"},
+        "storage": {"arduino_cli_path": ""},
+        "measurement": {"fluid": "gas"},
+        "units": {"volume": "ml", "time": "s"},
+    }
+    other_machine = JsonSettingsStore(tmp_path / "mac" / "settings.json", shared_path).load()
+    assert other_machine.calibrations == settings.calibrations
+    assert other_machine.board.port == ""
+    assert other_machine.measurement.fluid is Fluid.LIQUID
+
+
+def test_machine_file_with_everything_still_loads_without_shared_file(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        '{"board": {"port": "COM3"}, "calibrations": {"gas": {"reference": {"pulses_per_ml": 5.05}}}}',
+        encoding="utf-8",
+    )
+    loaded = JsonSettingsStore(path).load()
+    assert loaded.board.port == "COM3"
+    assert loaded.calibrations.gas.reference.pulses_per_ml == 5.05
 
 
 def test_recorder_writes_samples_and_rewrites_runs(tmp_path):
