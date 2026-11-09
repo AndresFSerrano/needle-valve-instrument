@@ -65,6 +65,11 @@ def assign_run_volume(session, recorder, number, volume_ml):
     recorder.record_runs(session.runs)
 
 
+def assign_run_purpose(session, recorder, number, purpose):
+    session.assign_purpose(number, purpose)
+    recorder.record_runs(session.runs)
+
+
 def assign_run_position(session, recorder, number, position):
     session.assign_position(number, position)
     recorder.record_runs(session.runs)

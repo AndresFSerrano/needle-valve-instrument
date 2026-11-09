@@ -15,22 +15,33 @@ from needle_valve_instrument.application.use_cases.calibration import fit_channe
 from needle_valve_instrument.application.use_cases.connection import connect_instrument, resolve_port
 from needle_valve_instrument.application.use_cases.measurement import assign_run_volume, poll_instrument
 from needle_valve_instrument.application.use_cases.motor import change_step_interval, jog_motor, jog_motor_turns
-from needle_valve_instrument.application.use_cases.settings_management import save_calibration, save_settings
-from needle_valve_instrument.application.use_cases.valve import control_flow, set_valve_position
+from needle_valve_instrument.application.use_cases.sensor_comparison import run_points
+from needle_valve_instrument.application.use_cases.settings_management import (
+    change_fluid,
+    change_saved_run_purpose,
+    discard_saved_run,
+    save_calibration,
+    save_settings,
+)
+from needle_valve_instrument.application.use_cases.valve import control_flow, set_valve_position, start_flow_search
 from needle_valve_instrument.domain.calibration import CalibrationFit
+from needle_valve_instrument.domain.calibration_model import CalibrationModel
 from needle_valve_instrument.domain.exceptions import InvalidSettingsError
-from needle_valve_instrument.domain.flow_control import FlowControlParameters
 from needle_valve_instrument.domain.sample import Sample
 from needle_valve_instrument.domain.session import MeasurementSession
 from needle_valve_instrument.domain.settings import (
     SIMULATOR_PORT,
     BoardSettings,
+    CalibrationRun,
     CalibrationSettings,
     ChannelCalibration,
     FlowChannel,
+    Fluid,
+    FluidCalibrations,
     InstrumentSettings,
     MeasurementSettings,
     PinSettings,
+    RunPurpose,
 )
 
 
@@ -125,6 +136,9 @@ class MemoryRecorder(SessionRecorder):
     def record_sample(self, update):
         self.samples.append(update)
 
+    def export_table(self, path, headers, rows, delimiter):
+        self.exported = (path, headers, rows, delimiter)
+
     def record_runs(self, runs):
         self.runs = list(runs)
 
@@ -195,7 +209,7 @@ def test_saving_calibration_only_touches_its_channel():
     assert store.saved == updated
 
 
-def test_manual_valve_only_records_position():
+def test_valve_without_motion_only_records_position():
     link = MemoryLink(motion=False)
     current = session()
     assert set_valve_position(link, current, InstrumentSettings(), 4.0) == 4.0
@@ -237,10 +251,14 @@ def test_control_moves_valve_towards_setpoint():
     current.ingest(Sample(0, 500, 400, 0, 0))
     current.ingest(Sample(1000, 500, 400, 0, 10))
     calibration = CalibrationSettings(reference=ChannelCalibration(5.0))
-    settings = replace(InstrumentSettings(), calibration=calibration)
-    parameters = FlowControlParameters(4.0, 0.5, 0.1)
-    assert control_flow(link, current, settings, parameters, FlowChannel.REFERENCE) == pytest.approx(6.0)
-    assert link.moves == [pytest.approx(6.0)]
+    settings = replace(InstrumentSettings(), calibrations=FluidCalibrations(liquid=calibration))
+    search = start_flow_search(settings, 4.0, FlowChannel.REFERENCE)
+    assert control_flow(link, current, settings, search, FlowChannel.REFERENCE) == pytest.approx(7.5)
+    assert link.moves == [pytest.approx(7.5)]
+
+
+def test_control_needs_the_sensor_calibration():
+    assert start_flow_search(InstrumentSettings(), 4.0, FlowChannel.REFERENCE) is None
 
 
 def test_control_waits_while_motor_moves():
@@ -248,6 +266,60 @@ def test_control_waits_while_motor_moves():
     current = session()
     current.set_valve_position(5.0)
     current.ingest(Sample(0, 500, 400, 0, 0, 5.0, True))
-    settings = replace(InstrumentSettings(), calibration=CalibrationSettings(reference=ChannelCalibration(5.0)))
-    assert control_flow(link, current, settings, FlowControlParameters(4.0, 0.5, 0.1), FlowChannel.REFERENCE) == 5.0
+    calibrations = FluidCalibrations(CalibrationSettings(reference=ChannelCalibration(5.0)))
+    settings = replace(InstrumentSettings(), calibrations=calibrations)
+    search = start_flow_search(settings, 4.0, FlowChannel.REFERENCE)
+    assert control_flow(link, current, settings, search, FlowChannel.REFERENCE) == 5.0
     assert link.moves == []
+
+
+def test_each_fluid_keeps_its_own_runs_and_calibration():
+    store = MemoryStore()
+    current = session()
+    current.ingest(Sample(0, 500, 400, 0, 0))
+    current.ingest(Sample(100, 500, 400, 0, 300))
+    current.ingest(Sample(5000, 500, 400, 0, 300))
+    current.assign_volume(1, 60.0)
+    settings = InstrumentSettings()
+    fit = fit_channel(current, settings, FlowChannel.REFERENCE)
+    settings = save_calibration(store, settings, FlowChannel.REFERENCE, fit)
+    assert settings.calibration.reference.pulses_per_ml == pytest.approx(5.0)
+    gas = change_fluid(store, settings, Fluid.GAS)
+    current.set_fluid(Fluid.GAS)
+    assert gas.calibration == CalibrationSettings()
+    assert fit_channel(current, gas, FlowChannel.REFERENCE) is None
+    current.ingest(Sample(5100, 500, 400, 0, 330))
+    current.ingest(Sample(9000, 500, 400, 0, 330))
+    assert [run.fluid for run in current.runs] == [Fluid.LIQUID, Fluid.GAS]
+    assert gas.calibrations.liquid.reference.pulses_per_ml == pytest.approx(5.0)
+    points = run_points(current, gas)
+    assert points[0].reference_flow is not None
+    assert points[1].reference_flow is None
+
+
+def test_test_runs_are_checked_against_the_calibration_but_left_out_of_the_fit():
+    current = session()
+    for t_ms, pulses in ((0, 0), (100, 300), (5000, 300), (5100, 600), (9000, 600)):
+        current.ingest(Sample(t_ms, 500, 400, 0, pulses))
+    current.assign_volume(1, 60.0)
+    current.assign_volume(2, 50.0)
+    current.assign_purpose(2, RunPurpose.TEST)
+    fit = fit_channel(current, InstrumentSettings(), FlowChannel.REFERENCE)
+    assert fit.pulses_per_ml == pytest.approx(5.0)
+    assert fit.points == 1
+
+
+def test_saved_calibration_runs_can_be_discarded_or_turned_into_tests():
+    runs = tuple(CalibrationRun(number, 4.0, 0, pulses, volume) for number, volume, pulses in (
+        (1, 20.0, 25), (2, 40.0, 125), (3, 60.0, 225), (4, 60.0, 400),
+    ))
+    calibration = CalibrationSettings(reference=ChannelCalibration(5.0, 0.1, runs))
+    settings = replace(InstrumentSettings(), calibrations=FluidCalibrations(calibration))
+    store = MemoryStore()
+    cleaned = discard_saved_run(store, settings, 4, CalibrationModel.LINEAR, "")
+    reference = cleaned.calibration.reference
+    assert [run.number for run in reference.runs] == [1, 2, 3]
+    assert reference.coefficients == pytest.approx((-75.0, 5.0))
+    tested = change_saved_run_purpose(store, settings, 4, RunPurpose.TEST, CalibrationModel.LINEAR, "")
+    assert tested.calibration.reference.coefficients == pytest.approx((-75.0, 5.0))
+    assert tested.calibration.reference.runs[3].purpose is RunPurpose.TEST

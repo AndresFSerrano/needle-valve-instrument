@@ -110,6 +110,10 @@ class SessionRecorder(ABC):
     def record_runs(self, runs):
         raise NotImplementedError
 
+    @abstractmethod
+    def export_table(self, path, headers, rows, delimiter):
+        raise NotImplementedError
+
 
 class FirmwareInstaller(ABC):
     @abstractmethod

@@ -1,4 +1,4 @@
-from needle_valve_instrument.domain.flow_control import next_valve_position
+from needle_valve_instrument.domain.flow_control import ValveSearch, flow_tolerance
 from needle_valve_instrument.domain.flow_rate import flow_ml_s
 from needle_valve_instrument.domain.settings import FlowChannel
 from needle_valve_instrument.domain.valve import clamp_position, valve_curve
@@ -24,7 +24,7 @@ def zero_valve(link, session):
 
 
 def characterize_valve(session, settings, channel):
-    return valve_curve(session.runs, channel, settings.valve)
+    return valve_curve(session.runs_of(settings.measurement.fluid), channel, settings.valve)
 
 
 def measured_flow(update, settings, channel):
@@ -32,9 +32,19 @@ def measured_flow(update, settings, channel):
     return flow_ml_s(rate, settings.calibration.for_channel(channel))
 
 
-def control_flow(link, session, settings, parameters, channel):
+def start_flow_search(settings, setpoint_ml_s, channel):
+    calibration = settings.calibration.for_channel(channel)
+    if calibration is None:
+        return None
+    tolerance = flow_tolerance(setpoint_ml_s, calibration, settings.measurement)
+    return ValveSearch(setpoint_ml_s, tolerance, settings.valve)
+
+
+def control_flow(link, session, settings, search, channel):
     flow = measured_flow(session.latest, settings, channel)
-    if flow is None or (session.latest.sample.valve_moving):
+    if search is None or flow is None or session.latest.sample.valve_moving:
         return session.valve_position
-    target = next_valve_position(parameters, flow, session.valve_position, settings.valve)
+    target = search.next_position(flow, session.valve_position)
+    if target == session.valve_position:
+        return target
     return set_valve_position(link, session, settings, target)
