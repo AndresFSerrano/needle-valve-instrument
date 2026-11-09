@@ -4,7 +4,7 @@
 const unsigned long REPORT_INTERVAL_MS = 100;
 const unsigned long MIN_BLOCKED_US = 300;
 const byte LINE_CAPACITY = 72;
-const char HELLO_LINE[] = "HELLO needle-valve-instrument 2";
+const char HELLO_LINE[] = "HELLO needle-valve-instrument 3";
 
 volatile unsigned long paddlePulses = 0;
 volatile unsigned long referencePulses = 0;
@@ -16,13 +16,14 @@ int beamChannel = 0;
 int thresholdChannel = 1;
 bool configured = false;
 
-ManualValve manualValve;
+NoValve noValve;
 StepDirValve stepDirValve;
 FourPhaseValve fourPhaseValve;
-ValveActuator* valve = &manualValve;
+ValveActuator* valve = &noValve;
 
 NoEncoder noEncoder;
 QuadratureEncoder quadratureEncoder;
+SingleChannelEncoder singleChannelEncoder;
 PositionEncoder* encoder = &noEncoder;
 
 char line[LINE_CAPACITY];
@@ -65,11 +66,17 @@ ValveActuator* actuatorFor(int kind) {
   if (kind == 2) {
     return &fourPhaseValve;
   }
-  return &manualValve;
+  return &noValve;
 }
 
 PositionEncoder* encoderFor(int kind) {
-  return kind == 1 ? static_cast<PositionEncoder*>(&quadratureEncoder) : &noEncoder;
+  if (kind == 1) {
+    return &quadratureEncoder;
+  }
+  if (kind == 2) {
+    return &singleChannelEncoder;
+  }
+  return &noEncoder;
 }
 
 void configureSensors(int paddle, int reference, int beam, int threshold) {
@@ -179,7 +186,7 @@ void setup() {
 void loop() {
   readCommands();
   valve->update();
-  encoder->update();
+  encoder->update(valve->direction());
   unsigned long now = millis();
   if (configured && now - lastReportMs >= REPORT_INTERVAL_MS) {
     lastReportMs = now;

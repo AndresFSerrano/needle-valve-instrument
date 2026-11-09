@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 
-enum ActuatorState { ACTUATOR_MANUAL = 0, ACTUATOR_IDLE = 1, ACTUATOR_MOVING = 2 };
+enum ActuatorState { ACTUATOR_NONE = 0, ACTUATOR_IDLE = 1, ACTUATOR_MOVING = 2 };
 
 class ValveActuator {
  public:
@@ -14,10 +14,11 @@ class ValveActuator {
   virtual void setZero() = 0;
   virtual void update() = 0;
   virtual long position() const = 0;
+  virtual int direction() const = 0;
   virtual ActuatorState state() const = 0;
 };
 
-class ManualValve : public ValveActuator {
+class NoValve : public ValveActuator {
  public:
   void configure(const int*, unsigned long) override {}
   void moveTo(long) override {}
@@ -27,7 +28,8 @@ class ManualValve : public ValveActuator {
   void setZero() override {}
   void update() override {}
   long position() const override { return 0; }
-  ActuatorState state() const override { return ACTUATOR_MANUAL; }
+  int direction() const override { return 0; }
+  ActuatorState state() const override { return ACTUATOR_NONE; }
 };
 
 class StepperValve : public ValveActuator {
@@ -71,10 +73,13 @@ class StepperValve : public ValveActuator {
     }
     bool forward = target_ > current_;
     step(forward);
-    current_ += forward ? 1 : -1;
+    direction_ = forward ? 1 : -1;
+    current_ += direction_;
   }
 
   long position() const override { return current_; }
+
+  int direction() const override { return direction_; }
 
   ActuatorState state() const override { return current_ == target_ ? ACTUATOR_IDLE : ACTUATOR_MOVING; }
 
@@ -89,6 +94,7 @@ class StepperValve : public ValveActuator {
   unsigned long intervalUs_ = 2000;
   unsigned long lastStepUs_ = 0;
   bool energized_ = false;
+  int direction_ = 1;
 };
 
 class StepDirValve : public StepperValve {
