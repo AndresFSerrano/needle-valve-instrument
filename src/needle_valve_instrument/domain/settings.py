@@ -1,5 +1,8 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
+
+from needle_valve_instrument.domain.calibration_model import CalibrationModel, curve_volume
+from needle_valve_instrument.domain.units import UnitSettings
 
 SIMULATOR_PORT = "simulador"
 
@@ -9,14 +12,25 @@ class FlowChannel(Enum):
     REFERENCE = "reference"
 
 
+class Fluid(Enum):
+    LIQUID = "liquid"
+    GAS = "gas"
+
+
+class RunPurpose(Enum):
+    CALIBRATION = "calibration"
+    TEST = "test"
+
+
 class ActuatorKind(Enum):
-    MANUAL = "manual"
+    NONE = "none"
     STEP_DIR = "step_dir"
     FOUR_PHASE = "four_phase"
 
 
 class EncoderKind(Enum):
     NONE = "none"
+    SINGLE_CHANNEL = "single_channel"
     QUADRATURE = "quadrature"
 
 
@@ -72,6 +86,7 @@ class PinSettings:
     reference: int = 3
     beam_channel: int = 0
     threshold_channel: int = 1
+    paddle_connected: bool = True
 
 
 @dataclass(frozen=True)
@@ -94,7 +109,7 @@ class ValveSettings:
 
 @dataclass(frozen=True)
 class EncoderSettings:
-    kind: EncoderKind = EncoderKind.QUADRATURE
+    kind: EncoderKind = EncoderKind.SINGLE_CHANNEL
     pin_a: int = 4
     pin_b: int = 5
     counts_per_turn: int = 80
@@ -108,12 +123,38 @@ class MeasurementSettings:
     min_run_pulses: int = 5
     rate_window_ms: int = 1000
     volume_resolution_ml: float = 2.0
+    fluid: Fluid = Fluid.LIQUID
+
+
+@dataclass(frozen=True)
+class CalibrationRun:
+    number: int
+    duration_s: float
+    paddle_pulses: int
+    reference_pulses: int
+    volume_ml: float
+    purpose: RunPurpose = RunPurpose.CALIBRATION
+
+    def pulses(self, channel):
+        return self.paddle_pulses if channel is FlowChannel.PADDLE else self.reference_pulses
 
 
 @dataclass(frozen=True)
 class ChannelCalibration:
     pulses_per_ml: float
     uncertainty: float | None = None
+    runs: tuple = ()
+    model: CalibrationModel = CalibrationModel.PROPORTIONAL
+    coefficients: tuple = ()
+    coefficient_uncertainties: tuple = ()
+    r_squared: float | None = None
+    formula: str = ""
+    volume_scale: float = 1.0
+
+    def volume_for(self, pulses):
+        if not self.coefficients:
+            return pulses / self.pulses_per_ml
+        return curve_volume(self.model, self.coefficients, pulses, self.formula, self.volume_scale)
 
 
 @dataclass(frozen=True)
@@ -123,6 +164,18 @@ class CalibrationSettings:
 
     def for_channel(self, channel):
         return self.paddle if channel is FlowChannel.PADDLE else self.reference
+
+
+@dataclass(frozen=True)
+class FluidCalibrations:
+    liquid: CalibrationSettings = field(default_factory=CalibrationSettings)
+    gas: CalibrationSettings = field(default_factory=CalibrationSettings)
+
+    def for_fluid(self, fluid):
+        return self.gas if fluid is Fluid.GAS else self.liquid
+
+    def with_fluid(self, fluid, calibration):
+        return replace(self, **{fluid.value: calibration})
 
 
 @dataclass(frozen=True)
@@ -138,58 +191,103 @@ class InstrumentSettings:
     valve: ValveSettings = field(default_factory=ValveSettings)
     encoder: EncoderSettings = field(default_factory=EncoderSettings)
     measurement: MeasurementSettings = field(default_factory=MeasurementSettings)
-    calibration: CalibrationSettings = field(default_factory=CalibrationSettings)
+    calibrations: FluidCalibrations = field(default_factory=FluidCalibrations)
     storage: StorageSettings = field(default_factory=StorageSettings)
+    units: UnitSettings = field(default_factory=UnitSettings)
+
+    @property
+    def calibration(self):
+        return self.calibrations.for_fluid(self.measurement.fluid)
+
+
+def flow_channels(settings):
+    if settings.pins.paddle_connected:
+        return (FlowChannel.REFERENCE, FlowChannel.PADDLE)
+    return (FlowChannel.REFERENCE,)
+
+
+def has_valve(settings):
+    return settings.valve.actuator is not ActuatorKind.NONE
+
+
+def has_encoder(settings):
+    return has_valve(settings) and settings.encoder.kind is not EncoderKind.NONE
+
+
+def pulse_pins(settings):
+    pins = settings.pins
+    return {pins.paddle, pins.reference} if pins.paddle_connected else {pins.reference}
 
 
 def validate_settings(settings):
-    issues = []
     profile = board_profile(settings.board.fqbn)
-    pins = settings.pins
+    issues = _sensor_issues(settings.pins, profile)
+    if has_valve(settings):
+        issues.extend(_valve_issues(settings, profile))
+    if has_encoder(settings):
+        issues.extend(_encoder_issues(settings))
+    return issues
+
+
+def _sensor_issues(pins, profile):
+    issues = []
+    if pins.reference not in profile.interrupt_pins:
+        issues.append(SettingsIssue.REFERENCE_PIN_WITHOUT_INTERRUPT)
+    if not pins.paddle_connected:
+        return issues
     if pins.paddle == pins.reference:
         issues.append(SettingsIssue.DUPLICATED_PULSE_PINS)
     if pins.paddle not in profile.interrupt_pins:
         issues.append(SettingsIssue.PADDLE_PIN_WITHOUT_INTERRUPT)
-    if pins.reference not in profile.interrupt_pins:
-        issues.append(SettingsIssue.REFERENCE_PIN_WITHOUT_INTERRUPT)
     if pins.beam_channel == pins.threshold_channel:
         issues.append(SettingsIssue.DUPLICATED_ANALOG_CHANNELS)
     if max(pins.beam_channel, pins.threshold_channel) >= profile.analog_channels:
         issues.append(SettingsIssue.ANALOG_CHANNEL_OUT_OF_RANGE)
+    return issues
+
+
+def _valve_issues(settings, profile):
+    issues = []
     if settings.valve.turns <= 0:
         issues.append(SettingsIssue.INVALID_VALVE_TRAVEL)
     if settings.valve.positions < 2:
         issues.append(SettingsIssue.INVALID_VALVE_POSITIONS)
-    if settings.valve.actuator is not ActuatorKind.MANUAL:
-        issues.extend(_motor_issues(settings, profile))
-    if settings.encoder.kind is not EncoderKind.NONE:
-        issues.extend(_encoder_issues(settings))
+    issues.extend(_motor_issues(settings, profile))
     return issues
 
 
 def _encoder_issues(settings):
     issues = []
     encoder = settings.encoder
-    occupied = {settings.pins.paddle, settings.pins.reference}
-    if settings.valve.actuator is not ActuatorKind.MANUAL:
-        occupied.update(active_motor_pins(settings.valve))
-    if encoder.pin_a == encoder.pin_b or occupied.intersection((encoder.pin_a, encoder.pin_b)):
+    occupied = {*pulse_pins(settings), *active_motor_pins(settings.valve)}
+    pins = encoder_pins(encoder)
+    if len(set(pins)) != len(pins) or occupied.intersection(pins):
         issues.append(SettingsIssue.ENCODER_PINS_REPEATED)
     if encoder.counts_per_turn <= 0:
         issues.append(SettingsIssue.INVALID_ENCODER_COUNTS)
     return issues
 
 
+def encoder_pins(encoder):
+    if encoder.kind is EncoderKind.QUADRATURE:
+        return (encoder.pin_a, encoder.pin_b)
+    if encoder.kind is EncoderKind.SINGLE_CHANNEL:
+        return (encoder.pin_a,)
+    return ()
+
+
+MOTOR_PIN_COUNTS = {ActuatorKind.NONE: 0, ActuatorKind.STEP_DIR: 3, ActuatorKind.FOUR_PHASE: 4}
+
+
 def active_motor_pins(valve):
-    count = 3 if valve.actuator is ActuatorKind.STEP_DIR else 4
-    return valve.motor.pins[:count]
+    return valve.motor.pins[: MOTOR_PIN_COUNTS[valve.actuator]]
 
 
 def _motor_issues(settings, profile):
     issues = []
     motor = settings.valve.motor
     pins = active_motor_pins(settings.valve)
-    occupied = {settings.pins.paddle, settings.pins.reference}
+    occupied = pulse_pins(settings)
     if len(set(pins)) != len(pins) or occupied.intersection(pins):
         issues.append(SettingsIssue.MOTOR_PINS_REPEATED)
     if any(pin not in profile.digital_pins for pin in pins):

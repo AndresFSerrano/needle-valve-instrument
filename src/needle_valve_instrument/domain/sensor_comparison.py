@@ -12,6 +12,8 @@ class ComparisonPoint:
     difference_percent: float | None
     reference_error_percent: float | None
     paddle_error_percent: float | None
+    reference_flow: float | None = None
+    paddle_flow: float | None = None
 
 
 @dataclass(frozen=True)
@@ -55,13 +57,21 @@ def _point(run, reference_calibration, paddle_calibration, calibrated):
         difference,
         _volume_error(run, FlowChannel.REFERENCE, reference_calibration),
         _volume_error(run, FlowChannel.PADDLE, paddle_calibration),
+        _flow(run, FlowChannel.REFERENCE, reference_calibration),
+        _flow(run, FlowChannel.PADDLE, paddle_calibration),
     )
+
+
+def _flow(run, channel, calibration):
+    return None if calibration is None else run.rate_hz(channel) / calibration.pulses_per_ml
 
 
 def _volume_error(run, channel, calibration):
     if calibration is None or not run.volume_ml:
         return None
-    measured = run.pulses(channel) / calibration.pulses_per_ml
+    measured = calibration.volume_for(run.pulses(channel))
+    if measured is None:
+        return None
     return 100 * (measured - run.volume_ml) / run.volume_ml
 
 

@@ -1,9 +1,12 @@
+import math
 from dataclasses import replace
 
 import pytest
 
-from needle_valve_instrument.domain.calibration import fit_pulses_per_ml
-from needle_valve_instrument.domain.flow_control import FlowControlParameters, next_valve_position
+from needle_valve_instrument.domain.calibration import fit_calibration, fit_pulses_per_ml
+from needle_valve_instrument.domain.calibration_model import CalibrationModel, curve_volume
+from needle_valve_instrument.domain.expression import ExpressionError, parse_formula
+from needle_valve_instrument.domain.flow_control import ValveSearch, flow_tolerance
 from needle_valve_instrument.domain.flow_rate import PulseRateEstimator
 from needle_valve_instrument.domain.runs import FlowRun, RunDetector
 from needle_valve_instrument.domain.sample import Sample
@@ -22,8 +25,12 @@ from needle_valve_instrument.domain.settings import (
     PinSettings,
     SettingsIssue,
     ValveSettings,
+    flow_channels,
+    has_encoder,
+    has_valve,
     validate_settings,
 )
+from needle_valve_instrument.domain.units import TimeUnit, UnitSettings, VolumeUnit
 from needle_valve_instrument.domain.valve import (
     lost_turns,
     position_to_steps,
@@ -34,7 +41,7 @@ from needle_valve_instrument.domain.valve import (
     turns_per_minute,
     valve_curve,
 )
-from needle_valve_instrument.domain.wiring import Rail, wiring_plan
+from needle_valve_instrument.domain.wiring import Rail, WireRole, wiring_plan
 
 
 def sample(t_ms, reference=0, paddle=0):
@@ -82,6 +89,7 @@ def test_fit_recovers_slope_with_uncertainty():
 
 def test_fit_without_volumes_returns_none():
     assert fit_pulses_per_ml([], 1.0) is None
+    assert fit_pulses_per_ml([(60.0, 0)], 1.0) is None
 
 
 def test_single_point_fit_keeps_reading_uncertainty():
@@ -102,12 +110,24 @@ def test_inverted_motor_negates_steps():
     assert steps_to_position(position_to_steps(1, valve), valve) == pytest.approx(1)
 
 
-def test_controller_respects_deadband_and_limits():
-    valve = ValveSettings(positions=10)
-    parameters = FlowControlParameters(10.0, 0.5, 1.0)
-    assert next_valve_position(parameters, 9.5, 4.0, valve) == 4.0
-    assert next_valve_position(parameters, 6.0, 4.0, valve) == pytest.approx(6.0)
-    assert next_valve_position(parameters, 0.0, 9.0, valve) == 10
+def test_valve_search_halves_the_step_when_it_overshoots_and_grows_it_while_it_keeps_going():
+    search = ValveSearch(10.0, 0.5, ValveSettings(positions=10))
+    assert search.next_position(4.0, 2.0) == pytest.approx(4.5)
+    assert search.next_position(12.0, 4.5) == pytest.approx(3.25)
+    assert search.next_position(11.0, 3.25) == pytest.approx(1.75)
+
+
+def test_valve_search_holds_inside_a_wider_band_and_stays_within_the_valve():
+    search = ValveSearch(10.0, 0.5, ValveSettings(positions=10))
+    assert search.next_position(9.6, 5.0) == 5.0
+    assert search.next_position(9.2, 5.0) == 5.0
+    assert search.next_position(8.0, 9.0) == 10
+
+
+def test_flow_tolerance_is_five_percent_unless_the_sensor_resolution_is_coarser():
+    measurement = MeasurementSettings(rate_window_ms=1000)
+    assert flow_tolerance(10.0, ChannelCalibration(5.0), measurement) == pytest.approx(0.5)
+    assert flow_tolerance(1.0, ChannelCalibration(5.0), measurement) == pytest.approx(0.2)
 
 
 def test_session_tags_runs_with_valve_position_and_volume():
@@ -197,22 +217,25 @@ def test_wiring_follows_configured_pins():
     assert {"pin 3 del Arduino", "pin 2 del Arduino", "A4 del Arduino", "A5 del Arduino"} <= labels
 
 
-def test_wiring_has_the_nineteen_cables_of_the_guide_without_motor():
-    manual = replace(
-        InstrumentSettings(),
-        valve=ValveSettings(actuator=ActuatorKind.MANUAL),
-        encoder=EncoderSettings(kind=EncoderKind.NONE),
-    )
-    wires = wiring_plan(manual).wires
-    assert len(wires) == 19
+def test_wiring_starts_with_the_nineteen_cables_of_the_guide():
+    settings = replace(InstrumentSettings(), encoder=EncoderSettings(kind=EncoderKind.NONE))
+    wires = wiring_plan(settings).wires
+    assert len(wires) == 19 + 8
     assert wires[0].start == Rail("bottom", "+", 3)
+    assert {wire.role for wire in wires[:19]}.isdisjoint({WireRole.MOTOR, WireRole.ENCODER})
+
+
+def test_single_channel_encoder_uses_one_signal_wire():
+    wires = wiring_plan(InstrumentSettings()).wires
+    signals = [wire for wire in wires if wire.role is WireRole.ENCODER]
+    assert [(wire.start.label, wire.end.name) for wire in signals] == [("pin 4 del Arduino", "D0")]
 
 
 def test_wiring_adds_motor_cables_for_each_driver():
     step_dir = replace(InstrumentSettings(), valve=ValveSettings(actuator=ActuatorKind.STEP_DIR))
     four_phase = replace(InstrumentSettings(), valve=ValveSettings(actuator=ActuatorKind.FOUR_PHASE))
-    assert len(wiring_plan(step_dir).wires) == 32
-    assert len(wiring_plan(four_phase).wires) == 31
+    assert len(wiring_plan(step_dir).wires) == 19 + 9 + 3
+    assert len(wiring_plan(four_phase).wires) == 19 + 8 + 3
     assert wiring_plan(step_dir).actuator is ActuatorKind.STEP_DIR
 
 
@@ -233,8 +256,114 @@ def test_lost_turns_compares_motor_with_encoder():
     assert lost_turns(sample(0), settings) is None
 
 
+def test_single_channel_encoder_ignores_pin_b():
+    encoder = EncoderSettings(kind=EncoderKind.SINGLE_CHANNEL, pin_a=4, pin_b=8)
+    assert validate_settings(replace(InstrumentSettings(), encoder=encoder)) == []
+    quadrature = replace(encoder, kind=EncoderKind.QUADRATURE)
+    assert SettingsIssue.ENCODER_PINS_REPEATED in validate_settings(replace(InstrumentSettings(), encoder=quadrature))
+
+
+def test_run_closes_when_valve_starts_moving_and_keeps_its_position():
+    session = MeasurementSession(MeasurementSettings(run_quiet_ms=2000, min_run_pulses=5))
+    session.set_valve_position(9.0)
+    for t_ms, pulses, position, moving in (
+        (0, 0, 4.0, False),
+        (100, 10, 4.0, False),
+        (200, 20, 4.0, False),
+        (300, 25, 4.2, True),
+        (400, 30, 4.4, True),
+        (500, 35, 5.0, False),
+        (600, 45, 5.0, False),
+        (700, 55, 5.0, False),
+        (800, 60, 5.2, True),
+    ):
+        session.ingest(Sample(t_ms, 0, 0, 0, pulses, position, moving))
+    assert [(run.valve_position, run.reference_pulses) for run in session.runs] == [(4.0, 20), (5.0, 20)]
+
+
 def test_encoder_pins_cannot_collide():
     settings = replace(InstrumentSettings(), encoder=EncoderSettings(pin_a=8, pin_b=5))
     assert SettingsIssue.ENCODER_PINS_REPEATED in validate_settings(settings)
     no_encoder = replace(settings, encoder=EncoderSettings(kind=EncoderKind.NONE, pin_a=8))
     assert validate_settings(no_encoder) == []
+
+
+def only_flow_sensor():
+    return replace(
+        InstrumentSettings(),
+        pins=PinSettings(paddle_connected=False),
+        valve=ValveSettings(actuator=ActuatorKind.NONE),
+    )
+
+
+def test_only_the_flow_sensor_wires_straight_to_the_arduino():
+    plan = wiring_plan(only_flow_sensor())
+    assert [(wire.start.label, wire.end.label) for wire in plan.wires] == [
+        ("cable rojo del YF-S401", "5V del Arduino"),
+        ("cable negro del YF-S401", "GND del Arduino"),
+        ("cable amarillo del YF-S401", "pin 3 del Arduino"),
+    ]
+    assert not plan.breadboard
+    assert not plan.paddle
+    assert plan.components == ()
+    assert plan.encoder is EncoderKind.NONE
+
+
+def test_without_paddles_the_motor_still_uses_the_bottom_rails():
+    plan = wiring_plan(replace(InstrumentSettings(), pins=PinSettings(paddle_connected=False)))
+    assert len(plan.wires) == 2 + 3 + 8 + 3
+    assert plan.breadboard
+    assert plan.components == ()
+
+
+def test_parts_that_are_not_connected_are_neither_validated_nor_measured():
+    pins = PinSettings(paddle=3, beam_channel=0, threshold_channel=0, paddle_connected=False)
+    settings = replace(only_flow_sensor(), pins=pins)
+    assert validate_settings(settings) == []
+    assert flow_channels(settings) == (FlowChannel.REFERENCE,)
+    assert not has_valve(settings)
+    assert not has_encoder(settings)
+    assert flow_channels(InstrumentSettings()) == (FlowChannel.REFERENCE, FlowChannel.PADDLE)
+
+
+def test_calibration_models_fit_lines_curves_and_free_formulas():
+    pairs = [(20.0, 25), (40.0, 125), (60.0, 225), (20.0, 25)]
+    linear = fit_calibration(pairs, CalibrationModel.LINEAR, 2.0)
+    assert linear.coefficients == pytest.approx((-75.0, 5.0))
+    assert linear.r_squared == pytest.approx(1.0)
+    assert curve_volume(linear.model, linear.coefficients, 125) == pytest.approx(40.0)
+    assert fit_calibration(pairs, CalibrationModel.CUBIC, 2.0) is None
+    curved = [(volume, 2 * volume**2 + 3) for volume in (10.0, 20.0, 30.0, 40.0)]
+    quadratic = fit_calibration(curved, CalibrationModel.QUADRATIC, 2.0)
+    assert quadratic.coefficients == pytest.approx((3.0, 0.0, 2.0), abs=1e-6)
+    exponential = [(volume, 4 * math.exp(0.05 * volume)) for volume in (10.0, 20.0, 40.0, 60.0)]
+    custom = fit_calibration(exponential, CalibrationModel.CUSTOM, 2.0, "a*exp(b*V)")
+    assert custom.coefficients == pytest.approx((4.0, 0.05), rel=1e-4)
+    assert custom.r_squared == pytest.approx(1.0)
+    proportional = fit_calibration(pairs, CalibrationModel.PROPORTIONAL, 2.0)
+    assert proportional.coefficients == (proportional.pulses_per_ml,)
+
+
+def test_formulas_only_accept_volume_parameters_and_math_functions():
+    formula = parse_formula("k*(V - V0)^2 + 0,5")
+    assert formula.parameters == ("k", "V0")
+    assert formula.evaluate(3.0, (2.0, 1.0)) == pytest.approx(8.5)
+    for text in ("", "a*b", "__import__('os')", "open(V)", "a*V; b", "V.real*a"):
+        with pytest.raises(ExpressionError):
+            parse_formula(text)
+
+
+def test_units_convert_volume_and_flow_from_milliliters_and_seconds():
+    imperial = UnitSettings(VolumeUnit.US_GALLON, TimeUnit.MINUTE)
+    assert imperial.volume_from_ml(3785.411784) == pytest.approx(1.0)
+    assert imperial.flow_from_ml_s(3785.411784 / 60) == pytest.approx(1.0)
+    assert imperial.flow_to_ml_s(1.0) == pytest.approx(3785.411784 / 60)
+    assert UnitSettings(VolumeUnit.LITER).coefficient_from_ml(5.0, 1) == pytest.approx(5000.0)
+    assert UnitSettings(VolumeUnit.LITER, TimeUnit.HOUR).flow_from_ml_s(1.0) == pytest.approx(3.6)
+
+
+def test_custom_formulas_keep_the_volume_unit_they_were_fitted_in():
+    liters = [(volume, 4 * volume / 1000) for volume in (500.0, 1000.0, 2000.0)]
+    fit = fit_calibration(liters, CalibrationModel.CUSTOM, 2.0, "k*V", 1 / 1000)
+    assert fit.coefficients == pytest.approx((4.0,))
+    assert fit.pulses_per_ml == pytest.approx(0.004)

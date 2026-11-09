@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from needle_valve_instrument.domain.settings import FlowChannel
+from needle_valve_instrument.domain.settings import FlowChannel, Fluid, RunPurpose
 
 
 @dataclass(frozen=True)
@@ -12,6 +12,8 @@ class FlowRun:
     reference_pulses: int
     valve_position: float | None = None
     volume_ml: float | None = None
+    fluid: Fluid = Fluid.LIQUID
+    purpose: RunPurpose = RunPurpose.CALIBRATION
 
     def pulses(self, channel):
         return self.paddle_pulses if channel is FlowChannel.PADDLE else self.reference_pulses
@@ -38,10 +40,13 @@ class RunDetector:
         if self.previous is not None and sample.pulses(self.channel) < self.previous.pulses(self.channel):
             self.reset()
         finished = None
-        if self.previous is not None:
+        if sample.valve_moving:
+            if self.start is not None:
+                finished = self._close()
+        elif self.previous is not None:
             if sample.pulses(self.channel) != self.previous.pulses(self.channel):
                 if self.start is None:
-                    self.start = self.previous
+                    self.start = sample if self.previous.valve_moving else self.previous
                 self.end = sample
             elif self.start is not None and sample.t_ms - self.end.t_ms > self.quiet_ms:
                 finished = self._close()
@@ -61,4 +66,5 @@ class RunDetector:
             duration_s=(end.t_ms - start.t_ms) / 1000,
             paddle_pulses=end.paddle_pulses - start.paddle_pulses,
             reference_pulses=end.reference_pulses - start.reference_pulses,
+            valve_position=end.valve_position,
         )

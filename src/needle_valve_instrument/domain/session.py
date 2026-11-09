@@ -20,8 +20,15 @@ class MeasurementSession:
         self.latest = None
 
     def reconfigure(self, measurement):
+        self.fluid = measurement.fluid
         self.detector = RunDetector(measurement.run_channel, measurement.run_quiet_ms, measurement.min_run_pulses)
         self.estimator = PulseRateEstimator(measurement.rate_window_ms)
+
+    def set_fluid(self, fluid):
+        self.fluid = fluid
+
+    def runs_of(self, fluid):
+        return [run for run in self.runs if run.fluid is fluid]
 
     def set_valve_position(self, position):
         self.valve_position = position
@@ -33,7 +40,8 @@ class MeasurementSession:
         run = self.detector.update(sample)
         finished = None
         if run is not None:
-            finished = replace(run, number=self.next_run_number, valve_position=self.valve_position)
+            position = self.valve_position if run.valve_position is None else run.valve_position
+            finished = replace(run, number=self.next_run_number, valve_position=position, fluid=self.fluid)
             self.next_run_number += 1
             self.runs.append(finished)
         self.latest = SessionUpdate(sample, rates, finished)
@@ -41,6 +49,9 @@ class MeasurementSession:
 
     def assign_volume(self, number, volume_ml):
         self.runs = [replace(run, volume_ml=volume_ml) if run.number == number else run for run in self.runs]
+
+    def assign_purpose(self, number, purpose):
+        self.runs = [replace(run, purpose=purpose) if run.number == number else run for run in self.runs]
 
     def assign_position(self, number, position):
         self.runs = [replace(run, valve_position=position) if run.number == number else run for run in self.runs]

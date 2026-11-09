@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from enum import Enum
 
-from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind
+from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind, has_encoder, has_valve
 
 
 class Device(Enum):
@@ -85,8 +85,10 @@ class Component:
 class WiringPlan:
     components: tuple
     wires: tuple
-    actuator: ActuatorKind = ActuatorKind.MANUAL
+    actuator: ActuatorKind = ActuatorKind.FOUR_PHASE
     encoder: EncoderKind = EncoderKind.NONE
+    paddle: bool = True
+    breadboard: bool = True
 
 
 def arduino_pin(pin):
@@ -120,12 +122,22 @@ COMPONENTS = (
 )
 
 
-def _sensor_wires(pins):
-    return (
+def _rail_wires(paddle):
+    supply = (
         (Rail("bottom", "+", 3), ARDUINO_5V, WireRole.POWER),
         (Rail("bottom", "-", 4), ARDUINO_GND, WireRole.GROUND),
+    )
+    if not paddle:
+        return supply
+    return (
+        *supply,
         (Rail("bottom", "+", 1), Rail("top", "+", 1), WireRole.POWER),
         (Rail("bottom", "-", 2), Rail("top", "-", 2), WireRole.GROUND),
+    )
+
+
+def _paddle_wires(pins):
+    return (
         (Hole("j", 20), Rail("top", "+", 20), WireRole.POWER),
         (Hole("a", 23), Rail("bottom", "-", 23), WireRole.GROUND),
         (Hole("a", 12), Rail("bottom", "-", 11), WireRole.GROUND),
@@ -138,8 +150,15 @@ def _sensor_wires(pins):
         (Hole("a", 20), arduino_pin(pins.paddle), WireRole.PADDLE),
         (Hole("h", 28), LED_LONG, WireRole.LED),
         (Rail("top", "-", 29), LED_SHORT, WireRole.GROUND),
-        (FLOW_RED, Rail("bottom", "+", 25), WireRole.POWER),
-        (FLOW_BLACK, Rail("bottom", "-", 26), WireRole.GROUND),
+    )
+
+
+def _flow_wires(pins, breadboard):
+    power = Rail("bottom", "+", 25) if breadboard else ARDUINO_5V
+    ground = Rail("bottom", "-", 26) if breadboard else ARDUINO_GND
+    return (
+        (FLOW_RED, power, WireRole.POWER),
+        (FLOW_BLACK, ground, WireRole.GROUND),
         (FLOW_YELLOW, arduino_pin(pins.reference), WireRole.REFERENCE),
     )
 
@@ -189,26 +208,50 @@ def _encoder_terminal(name):
     return DeviceTerminal(Device.ENCODER, name, f"{name} del encoder")
 
 
+def encoder_signal_names(kind):
+    if kind is EncoderKind.QUADRATURE:
+        return ("A", "B")
+    if kind is EncoderKind.SINGLE_CHANNEL:
+        return ("D0",)
+    return ()
+
+
 def _encoder_wires(encoder):
-    if encoder.kind is EncoderKind.NONE:
-        return ()
+    signals = tuple(
+        (arduino_pin(pin), _encoder_terminal(name), WireRole.ENCODER)
+        for name, pin in zip(encoder_signal_names(encoder.kind), (encoder.pin_a, encoder.pin_b), strict=False)
+    )
     return (
         (Rail("bottom", "+", 28), _encoder_terminal("VCC"), WireRole.POWER),
         (Rail("bottom", "-", 28), _encoder_terminal("GND"), WireRole.GROUND),
-        (arduino_pin(encoder.pin_a), _encoder_terminal("A"), WireRole.ENCODER),
-        (arduino_pin(encoder.pin_b), _encoder_terminal("B"), WireRole.ENCODER),
+        *signals,
     )
 
 
 def _motor_wires(valve):
     if valve.actuator is ActuatorKind.STEP_DIR:
         return _step_dir_wires(valve.motor)
-    if valve.actuator is ActuatorKind.FOUR_PHASE:
-        return _four_phase_wires(valve.motor)
-    return ()
+    return _four_phase_wires(valve.motor)
 
 
 def wiring_plan(settings):
-    entries = (*_sensor_wires(settings.pins), *_motor_wires(settings.valve), *_encoder_wires(settings.encoder))
+    paddle = settings.pins.paddle_connected
+    valve = has_valve(settings)
+    encoder = has_encoder(settings)
+    breadboard = paddle or valve
+    entries = (
+        *(_rail_wires(paddle) if breadboard else ()),
+        *(_paddle_wires(settings.pins) if paddle else ()),
+        *_flow_wires(settings.pins, breadboard),
+        *(_motor_wires(settings.valve) if valve else ()),
+        *(_encoder_wires(settings.encoder) if encoder else ()),
+    )
     wires = tuple(Wire(number, start, end, role) for number, (start, end, role) in enumerate(entries, start=1))
-    return WiringPlan(COMPONENTS, wires, settings.valve.actuator, settings.encoder.kind)
+    return WiringPlan(
+        COMPONENTS if paddle else (),
+        wires,
+        settings.valve.actuator,
+        settings.encoder.kind if encoder else EncoderKind.NONE,
+        paddle,
+        breadboard,
+    )
