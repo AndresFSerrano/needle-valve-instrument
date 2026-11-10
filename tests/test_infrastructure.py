@@ -6,17 +6,21 @@ from openpyxl import load_workbook
 
 from needle_valve_instrument.application.ports import LinkState
 from needle_valve_instrument.domain.exceptions import LinkError
+from needle_valve_instrument.domain.sample import HomingState
 from needle_valve_instrument.domain.settings import (
     ActuatorKind,
     BoardSettings,
     CalibrationRun,
     CalibrationSettings,
     ChannelCalibration,
+    ControlMethod,
+    ControlSettings,
     EncoderKind,
     EncoderSettings,
     FlowChannel,
     Fluid,
     FluidCalibrations,
+    HomeSwitchSettings,
     InstrumentSettings,
     MeasurementSettings,
     MotorSettings,
@@ -87,15 +91,15 @@ def _factory(connection):
 
 
 def test_configuration_line_carries_pins_and_driver():
-    assert configuration_line(motor_settings()) == "CFG 2 3 0 1 1 8 9 10 11 2441 2 4 5"
+    assert configuration_line(motor_settings()) == "CFG 2 3 0 1 1 8 9 10 11 2441 2 4 5 0 12 -1"
     quadrature = replace(motor_settings(), encoder=EncoderSettings(kind=EncoderKind.QUADRATURE))
-    assert configuration_line(quadrature).split()[-3:] == ["1", "4", "5"]
+    assert configuration_line(quadrature).split()[-6:-3] == ["1", "4", "5"]
     assert configuration_line(motor_settings(ActuatorKind.FOUR_PHASE)).split()[5] == "2"
 
 
 def test_parse_sample_without_valve_has_no_position():
     no_encoder = InstrumentSettings(encoder=EncoderSettings(kind=EncoderKind.NONE))
-    sample = parse_sample_line("S 1000 512 400 7 9 0 0 0", no_encoder)
+    sample = parse_sample_line("S 1000 512 400 7 9 0 0 0 0 0", no_encoder)
     assert sample.encoder_counts is None
     assert sample.t_ms == 1000
     assert sample.paddle_pulses == 7
@@ -104,7 +108,7 @@ def test_parse_sample_without_valve_has_no_position():
 
 
 def test_parse_motor_sample_converts_steps_to_position():
-    sample = parse_sample_line("S 1000 512 400 7 9 5120 2 40", InstrumentSettings())
+    sample = parse_sample_line("S 1000 512 400 7 9 5120 2 40 0 0", InstrumentSettings())
     assert sample.valve_position == pytest.approx(10)
     assert sample.valve_moving is True
     assert sample.motor_steps == 5120
@@ -123,11 +127,11 @@ def test_handshake_sends_configuration_and_becomes_ready():
     connection.incoming = b"HELLO needle-valve-instrument 1\r\n"
     assert link.poll() == []
     assert connection.written == [configuration_line(settings) + "\n"]
-    connection.incoming = b"READY\r\nS 100 1 2 3 4 0 1 0\r\nS 20"
+    connection.incoming = b"READY\r\nS 100 1 2 3 4 0 1 0 0 0\r\nS 20"
     samples = link.poll()
     assert link.state is LinkState.READY
     assert [sample.t_ms for sample in samples] == [100]
-    connection.incoming = b"0 1 2 3 4 0 1 0\r\n"
+    connection.incoming = b"0 1 2 3 4 0 1 0 0 0\r\n"
     assert [sample.t_ms for sample in link.poll()] == [200]
 
 
@@ -164,7 +168,7 @@ def test_jog_and_speed_send_their_commands():
 
 
 def test_motor_sample_keeps_steps():
-    assert parse_sample_line("S 1 2 3 4 5 -40 1 7", InstrumentSettings()).motor_steps == -40
+    assert parse_sample_line("S 1 2 3 4 5 -40 1 7 0 0", InstrumentSettings()).motor_steps == -40
 
 
 def test_open_link_supports_motion():
@@ -211,6 +215,17 @@ def test_settings_round_trip(tmp_path):
         calibrations=FluidCalibrations(gas=CalibrationSettings(reference=ChannelCalibration(5.5, 0.1, gas_runs))),
     )
     store.save(settings)
+    assert store.load() == settings
+
+
+def test_control_settings_are_shared_and_round_trip(tmp_path):
+    shared_path = tmp_path / "repo" / "instrument.json"
+    store = JsonSettingsStore(tmp_path / "pc" / "settings.json", shared_path)
+    settings = replace(InstrumentSettings(), control=ControlSettings(ControlMethod.PID, 1.5, 3.0, 0.5, 1.0, 15.0))
+    store.save(settings)
+    shared = json.loads(shared_path.read_text(encoding="utf-8"))
+    assert shared["control"]["method"] == "pid"
+    assert "control" not in json.loads(store.path.read_text(encoding="utf-8"))
     assert store.load() == settings
 
 
@@ -315,9 +330,27 @@ def test_simulator_flow_follows_valve_without_pauses():
     per_second = [samples[index + 10].reference_pulses - samples[index].reference_pulses for index in range(0, 190, 10)]
     assert min(per_second) > 0
     link.move_valve(0)
-    clock.now = 30.0
+    clock.now = 45.0
     closed = link.poll()
     assert closed[-1].reference_pulses == closed[-20].reference_pulses
+
+
+def test_simulator_flow_lags_behind_the_valve():
+    clock = Clock()
+    link = SimulatedInstrumentLink(clock=clock)
+    link.open(InstrumentSettings())
+    before = link.lagged_flow
+    link.position = link.target = 10.0
+    clock.now = 0.4
+    link.poll()
+    assert link.lagged_flow == pytest.approx(before)
+    clock.now = 2.5
+    link.poll()
+    reached = (link.lagged_flow - before) / (link._valve_flow() - before)
+    assert reached == pytest.approx(0.63, abs=0.05)
+    clock.now = 15.0
+    link.poll()
+    assert link.lagged_flow == pytest.approx(link._valve_flow(), rel=0.01)
 
 
 def test_without_motor_the_board_gets_no_actuator_and_the_valve_does_not_move():
@@ -376,3 +409,34 @@ def test_table_exports_to_csv_with_any_separator_and_to_excel_with_numbers(tmp_p
     sheet = load_workbook(tmp_path / "tabla.xlsx").active
     assert [cell.value for cell in sheet[2]] == [9, 60.0, "Calibración"]
     assert sheet["B3"].value == "—"
+
+
+def home_switch_settings(pin=12):
+    return replace(motor_settings(), home_switch=HomeSwitchSettings(True, pin))
+
+
+def test_configuration_line_carries_home_switch():
+    assert configuration_line(home_switch_settings()).split()[-3:] == ["1", "12", "-1"]
+
+
+def test_parse_sample_reads_switch_and_homing():
+    sample = parse_sample_line("S 1 2 3 4 5 0 1 0 2 2", home_switch_settings())
+    assert sample.switch_pressed is True
+    assert sample.homing is HomingState.FOUND
+
+
+def test_home_valve_sends_travel_with_margin():
+    link, connection, _ = open_link(home_switch_settings())
+    link.home_valve()
+    assert connection.written == ["HOM 600 8\n"]
+
+
+def test_simulator_finds_zero_at_the_switch():
+    clock = Clock()
+    link = SimulatedInstrumentLink(clock=clock)
+    link.open(home_switch_settings())
+    link.home_valve()
+    clock.now = 10.0
+    samples = link.poll()
+    assert samples[-1].homing is HomingState.FOUND
+    assert samples[-1].valve_position == 0

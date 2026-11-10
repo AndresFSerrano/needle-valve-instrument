@@ -7,12 +7,13 @@ from dataclasses import replace
 import pytest
 from PySide6.QtCore import QLocale, QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
 from needle_valve_instrument.application.ports import FirmwareInstaller, PortCatalog, PortInfo, SettingsStore
 from needle_valve_instrument.domain.calibration_model import CalibrationModel
 from needle_valve_instrument.domain.flow_control import ControlMode
 from needle_valve_instrument.domain.runs import FlowRun
+from needle_valve_instrument.domain.sample import Sample
 from needle_valve_instrument.domain.settings import (
     SIMULATOR_PORT,
     ActuatorKind,
@@ -20,12 +21,16 @@ from needle_valve_instrument.domain.settings import (
     CalibrationRun,
     CalibrationSettings,
     ChannelCalibration,
+    ControlMethod,
+    ControlSettings,
     EncoderKind,
     EncoderSettings,
     FlowChannel,
     Fluid,
     FluidCalibrations,
+    HomeSwitchSettings,
     InstrumentSettings,
+    MotorSettings,
     PinSettings,
     RunPurpose,
     StorageSettings,
@@ -38,6 +43,17 @@ from needle_valve_instrument.ui.instrument_controller import InstrumentControlle
 from needle_valve_instrument.ui.main_window import MainWindow
 from needle_valve_instrument.ui.math_label import MathLabel, math_number
 from needle_valve_instrument.ui.panels.export_dialog import ExportDialog
+from needle_valve_instrument.ui.protoboard.live import (
+    BenchSignal,
+    BenchState,
+    GlowTracker,
+    Rotation,
+    Spin,
+    advance_bench,
+    changed_signals,
+    pulses_to_degrees,
+    rotation_of,
+)
 from needle_valve_instrument.ui.theme import apply_theme
 
 
@@ -151,8 +167,8 @@ def test_commands_do_nothing_harmful_without_connection(application):
     controller.stop_motion()
     controller.zero_position()
     controller.reset_counters()
-    window.motor_panel._next()
-    assert controller.session.valve_position == 1.0
+    window.motor_panel._jog(True)
+    assert controller.session.valve_position == pytest.approx(0.1)
 
 
 def test_simulated_measurement_reaches_every_panel(application):
@@ -193,11 +209,10 @@ def test_volume_typed_in_table_produces_fit_and_saves_both_sensors(application):
 
 def test_sweep_walks_every_position_and_returns(application):
     controller = controller_with(simulated_settings())
-    window = open_window(controller)
+    open_window(controller)
     controller.connect_board()
     controller.toggle_sweep()
     assert controller.is_sweeping
-    assert window.motor_panel.sweep_button.isChecked()
     visited = [controller.session.valve_position]
     while controller.sweep_queue:
         controller._sweep_tick()
@@ -205,16 +220,14 @@ def test_sweep_walks_every_position_and_returns(application):
     controller._sweep_tick()
     assert visited == [*map(float, range(1, 11)), 0.0]
     assert not controller.is_sweeping
-    assert not window.motor_panel.sweep_button.isChecked()
     controller.shutdown()
 
 
 def test_motor_speed_reaches_link_and_settings(application):
     controller = controller_with(simulated_settings())
-    window = open_window(controller)
+    open_window(controller)
     controller.connect_board()
-    window.motor_panel.interval.setValue(1000)
-    window.motor_panel._apply_speed()
+    controller.set_step_interval(1000)
     assert controller.settings.valve.motor.step_interval_us == 1000
     assert controller.link.step_interval_us == 1000
     start = controller.link.target
@@ -253,10 +266,15 @@ def test_automatic_mode_runs_control_and_locks_manual_commands(application):
     assert controller.mode is ControlMode.AUTOMATIC
     assert not controller.is_sweeping
     assert controller.correction_timer.isActive()
-    assert window.mode_panel.setpoint_panel.isVisibleTo(window)
-    window.mode_panel.setpoint_panel.setpoint.setValue(7.0)
+    panel = window.mode_panel.setpoint_panel
+    assert panel.isVisibleTo(window)
+    assert not panel.tune_button.isVisibleTo(window)
+    panel.setpoint.setValue(7.0)
+    assert controller.flow_setpoint is None
+    assert window.live_charts.setpoint_line.isVisible() is False
+    panel.apply_button.click()
+    assert controller.flow_setpoint == pytest.approx(7.0)
     assert window.live_charts.setpoint_line.value() == pytest.approx(7.0)
-    assert not window.motor_panel.sweep_button.isEnabled()
     assert not window.motor_panel.slider.isEnabled()
     controller.toggle_sweep()
     assert not controller.is_sweeping
@@ -267,6 +285,105 @@ def test_automatic_mode_runs_control_and_locks_manual_commands(application):
     assert window.live_charts.setpoint_line.isVisible() is False
     assert window.motor_panel.slider.isEnabled()
     controller.shutdown()
+
+
+def calibrated_pid_settings():
+    calibrations = FluidCalibrations(CalibrationSettings(reference=ChannelCalibration(5.5)))
+    control = ControlSettings(method=ControlMethod.PID)
+    return replace(simulated_settings(), calibrations=calibrations, control=control)
+
+
+def run_control(controller, seconds):
+    period_ticks = round(controller.settings.control.period_s * 10)
+    for tick in range(round(seconds * 10)):
+        run_simulator(controller, 1)
+        if tick % period_ticks == 0:
+            controller.control_step()
+
+
+def test_automatic_mode_moves_nothing_until_a_setpoint_is_applied(application):
+    controller = controller_with(calibrated_pid_settings())
+    window = open_window(controller)
+    controller.connect_board()
+    run_simulator(controller, 30)
+    start = controller.link.position
+    window.mode_panel.buttons[ControlMode.AUTOMATIC].click()
+    panel = window.mode_panel.setpoint_panel
+    panel.setpoint.setValue(12.0)
+    run_control(controller, 10)
+    assert controller.link.target == start
+    assert controller.link.position == start
+    panel.setpoint.lineEdit().returnPressed.emit()
+    run_control(controller, 40)
+    assert controller.latest_flow(FlowChannel.REFERENCE) == pytest.approx(12.0, rel=0.05)
+    controller.shutdown()
+
+
+def test_tuning_saves_gains_and_holds_the_valve(application):
+    controller = controller_with(calibrated_pid_settings())
+    window = open_window(controller)
+    controller.connect_board()
+    run_simulator(controller, 30)
+    window.mode_panel.buttons[ControlMode.AUTOMATIC].click()
+    panel = window.mode_panel.setpoint_panel
+    assert panel.tune_button.isVisibleTo(window)
+    panel.tune_button.click()
+    assert controller.is_tuning
+    assert panel.tuning_label.text() == "Sintonizando…"
+    run_control(controller, 60)
+    assert not controller.is_tuning
+    control = controller.store.settings.control
+    assert control.kp != ControlSettings().kp
+    assert window.settings_panel.kp.value() == pytest.approx(control.kp, abs=0.001)
+    assert panel.tuning_label.text().startswith("Kp ")
+    held = controller.link.target
+    run_control(controller, 10)
+    assert controller.link.target == held
+    assert controller.link.target == pytest.approx(7.0)
+    controller.shutdown()
+
+
+def test_stop_aborts_tuning_and_tuning_needs_calibration(application):
+    controller = controller_with(replace(calibrated_pid_settings(), calibrations=FluidCalibrations()))
+    window = open_window(controller)
+    messages = []
+    controller.message.connect(messages.append)
+    controller.connect_board()
+    run_simulator(controller, 30)
+    window.mode_panel.buttons[ControlMode.AUTOMATIC].click()
+    window.mode_panel.setpoint_panel.tune_button.click()
+    assert messages == ["Falta la calibración de ese sensor"]
+    assert not controller.is_tuning
+    controller.shutdown()
+    controller = controller_with(calibrated_pid_settings())
+    window = open_window(controller)
+    controller.connect_board()
+    run_simulator(controller, 30)
+    window.mode_panel.buttons[ControlMode.AUTOMATIC].click()
+    window.mode_panel.setpoint_panel.tune_button.click()
+    run_control(controller, 3)
+    stop = next(button for button in window.motor_panel.findChildren(QPushButton) if button.text() == "Detener")
+    stop.click()
+    assert not controller.is_tuning
+    assert window.mode_panel.setpoint_panel.tuning_label.text() == ""
+    controller.shutdown()
+
+
+def test_control_group_shows_pid_fields_only_for_pid(application):
+    store = MemoryStore(InstrumentSettings())
+    controller = InstrumentController(store, EmptyCatalog(), DefaultLinkProvider(), CsvSessionRecorder(), NoInstaller())
+    window = open_window(controller)
+    panel = window.settings_panel
+    assert panel.control_group.isVisibleTo(panel)
+    assert not panel.kp.isVisibleTo(panel)
+    panel.control_method.setCurrentIndex(panel.control_method.findData(ControlMethod.PID))
+    assert panel.kp.isVisibleTo(panel)
+    panel.kp.setValue(3.5)
+    panel.control_period.setValue(1.0)
+    panel._save()
+    assert store.settings.control.method is ControlMethod.PID
+    assert store.settings.control.kp == pytest.approx(3.5)
+    assert store.settings.control.period_s == pytest.approx(1.0)
 
 
 def test_settings_panel_applies_valid_values_and_rejects_invalid(application):
@@ -522,3 +639,71 @@ def test_units_from_settings_change_readings_tables_and_volume_entry(application
     table.item(0, 2).setText("0,5")
     assert controller.session.runs[0].volume_ml == pytest.approx(1892.705892)
     controller.shutdown()
+
+
+def bench_sample(steps, counts, reference=0, paddle=0, moving=False, pressed=False):
+    return Sample(0, 700, 450, paddle, reference, 1.0, moving, steps, counts, pressed)
+
+
+def test_bench_turns_steps_counts_and_pulses_into_angles():
+    settings = InstrumentSettings()
+    bench = advance_bench(BenchState(), bench_sample(512, 20, reference=12, paddle=60), settings)
+    assert bench.motor.angle == pytest.approx(90.0)
+    assert bench.encoder.angle == pytest.approx(90.0)
+    assert bench.flow_angle == pytest.approx(90.0)
+    assert bench.paddle_angle == pytest.approx(90.0)
+    assert pulses_to_degrees(48) == 0.0
+    assert bench.motor.rotation is Rotation.STILL
+    assert advance_bench(BenchState(), bench_sample(None, None), settings).motor == Spin()
+
+
+def test_bench_says_whether_the_valve_opens_or_closes():
+    settings = InstrumentSettings()
+    first = advance_bench(BenchState(), bench_sample(600, 24, moving=True), settings)
+    closing = advance_bench(first, bench_sample(500, 20, moving=True), settings)
+    assert closing.motor.label == closing.encoder.label == "Cerrando ↺"
+    opening = advance_bench(closing, bench_sample(700, 28, moving=True), settings)
+    assert opening.motor.label == "Abriendo ↻"
+    waiting = advance_bench(opening, bench_sample(700, 28, moving=True), settings)
+    assert waiting.motor.rotation is Rotation.OPENING
+    assert advance_bench(waiting, bench_sample(700, 28), settings).motor.label == "Detenido"
+    inverted = replace(settings.valve, motor=MotorSettings(inverted=True))
+    assert rotation_of(-0.1, inverted) is Rotation.OPENING
+    assert rotation_of(0.1, inverted) is Rotation.CLOSING
+
+
+def test_bench_signals_light_their_wires_briefly():
+    before = bench_sample(600, 24, reference=5, paddle=3)
+    after = bench_sample(600, 25, reference=6, paddle=3, pressed=True)
+    assert changed_signals(before, after) == {BenchSignal.ENCODER, BenchSignal.REFERENCE, BenchSignal.SWITCH}
+    assert changed_signals(before, bench_sample(600, 24, reference=0, paddle=4)) == {BenchSignal.PADDLE}
+    assert changed_signals(None, bench_sample(600, 24, moving=True)) == {BenchSignal.MOTOR}
+    glow = GlowTracker(150)
+    glow.trigger({BenchSignal.SWITCH}, 1000)
+    assert glow.level(BenchSignal.SWITCH, 1000) == 1.0
+    assert glow.level(BenchSignal.SWITCH, 1075) == pytest.approx(0.5)
+    assert glow.level(BenchSignal.ENCODER, 1075) == 0.0
+    assert glow.is_active(1100)
+    assert not glow.is_active(1150)
+
+
+def test_wiring_panel_follows_the_simulated_bench_and_rests_when_disconnected(application):
+    settings = replace(simulated_settings(), home_switch=HomeSwitchSettings(connected=True))
+    controller = controller_with(settings)
+    window = open_window(controller)
+    panel = window.wiring_panel
+    controller.connect_board()
+    run_simulator(controller, 5)
+    controller.home_position()
+    run_simulator(controller, 120)
+    assert panel.bench.switch_pressed
+    assert panel.view.bench is panel.bench
+    controller.set_position(4.0)
+    run_simulator(controller, 3)
+    assert panel.bench.motor.rotation is Rotation.OPENING
+    assert BenchSignal.MOTOR in panel.bench.changed
+    assert panel.view.glow_timer.isActive()
+    assert not panel.view.grab().isNull()
+    controller.shutdown()
+    assert panel.view.bench is None
+    assert not panel.view.grab().isNull()

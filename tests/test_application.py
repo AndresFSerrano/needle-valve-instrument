@@ -21,12 +21,22 @@ from needle_valve_instrument.application.use_cases.settings_management import (
     change_saved_run_purpose,
     discard_saved_run,
     save_calibration,
+    save_control_gains,
     save_settings,
 )
-from needle_valve_instrument.application.use_cases.valve import control_flow, set_valve_position, start_flow_search
+from needle_valve_instrument.application.use_cases.valve import (
+    advance_tuning,
+    control_flow,
+    control_flow_pid,
+    set_valve_position,
+    start_flow_search,
+    start_pid,
+    start_tuning,
+)
 from needle_valve_instrument.domain.calibration import CalibrationFit
 from needle_valve_instrument.domain.calibration_model import CalibrationModel
 from needle_valve_instrument.domain.exceptions import InvalidSettingsError
+from needle_valve_instrument.domain.pid import PidGains
 from needle_valve_instrument.domain.sample import Sample
 from needle_valve_instrument.domain.session import MeasurementSession
 from needle_valve_instrument.domain.settings import (
@@ -35,6 +45,7 @@ from needle_valve_instrument.domain.settings import (
     CalibrationRun,
     CalibrationSettings,
     ChannelCalibration,
+    ControlSettings,
     FlowChannel,
     Fluid,
     FluidCalibrations,
@@ -43,6 +54,7 @@ from needle_valve_instrument.domain.settings import (
     PinSettings,
     RunPurpose,
 )
+from needle_valve_instrument.domain.step_tuning import TuningPhase
 
 
 class MemoryLink(InstrumentLink):
@@ -52,6 +64,7 @@ class MemoryLink(InstrumentLink):
         self.moves = []
         self.jogs = []
         self.intervals = []
+        self.homed = False
         self.opened = None
 
     @property
@@ -89,6 +102,9 @@ class MemoryLink(InstrumentLink):
 
     def zero_valve(self):
         pass
+
+    def home_valve(self):
+        self.homed = True
 
 
 class MemoryProvider(LinkProvider):
@@ -310,9 +326,15 @@ def test_test_runs_are_checked_against_the_calibration_but_left_out_of_the_fit()
 
 
 def test_saved_calibration_runs_can_be_discarded_or_turned_into_tests():
-    runs = tuple(CalibrationRun(number, 4.0, 0, pulses, volume) for number, volume, pulses in (
-        (1, 20.0, 25), (2, 40.0, 125), (3, 60.0, 225), (4, 60.0, 400),
-    ))
+    runs = tuple(
+        CalibrationRun(number, 4.0, 0, pulses, volume)
+        for number, volume, pulses in (
+            (1, 20.0, 25),
+            (2, 40.0, 125),
+            (3, 60.0, 225),
+            (4, 60.0, 400),
+        )
+    )
     calibration = CalibrationSettings(reference=ChannelCalibration(5.0, 0.1, runs))
     settings = replace(InstrumentSettings(), calibrations=FluidCalibrations(calibration))
     store = MemoryStore()
@@ -323,3 +345,58 @@ def test_saved_calibration_runs_can_be_discarded_or_turned_into_tests():
     tested = change_saved_run_purpose(store, settings, 4, RunPurpose.TEST, CalibrationModel.LINEAR, "")
     assert tested.calibration.reference.coefficients == pytest.approx((-75.0, 5.0))
     assert tested.calibration.reference.runs[3].purpose is RunPurpose.TEST
+
+
+def calibrated_settings(control=None):
+    calibrations = FluidCalibrations(CalibrationSettings(reference=ChannelCalibration(5.0)))
+    return replace(InstrumentSettings(), calibrations=calibrations, control=control or ControlSettings())
+
+
+def session_at(position, flow_ml_s=0.0, t_ms=1000):
+    current = session()
+    current.ingest(Sample(0, 500, 400, 0, 0, position, False))
+    current.ingest(Sample(t_ms, 500, 400, 0, round(flow_ml_s * 5.0 * t_ms / 1000), position, True))
+    return current
+
+
+def test_pid_commands_the_valve_while_it_moves_and_waits_for_a_fresh_reading():
+    link = MemoryLink()
+    settings = calibrated_settings(ControlSettings(kp=2.0, ti_s=None))
+    current = session_at(5.0, flow_ml_s=2.0)
+    pid = start_pid(current, settings, FlowChannel.REFERENCE)
+    assert control_flow_pid(link, current, settings, pid, 4.0, FlowChannel.REFERENCE) == pytest.approx(5.4)
+    assert control_flow_pid(link, current, settings, pid, 4.0, FlowChannel.REFERENCE) == pytest.approx(5.4)
+    assert link.moves == [pytest.approx(5.4)]
+
+
+def test_pid_needs_the_sensor_calibration():
+    assert start_pid(session(), InstrumentSettings(), FlowChannel.REFERENCE) is None
+
+
+def test_tuning_needs_calibration_and_starts_holding_the_opening():
+    link = MemoryLink()
+    assert start_tuning(link, session_at(5.0), InstrumentSettings(), FlowChannel.REFERENCE) is None
+    tuning = start_tuning(link, session_at(0.5), calibrated_settings(), FlowChannel.REFERENCE)
+    assert tuning.opening == 30.0
+    assert link.moves == [pytest.approx(3.0)]
+
+
+def test_tuning_moves_the_valve_when_the_flow_settles():
+    link = MemoryLink()
+    current = session_at(5.0, flow_ml_s=2.0)
+    settings = calibrated_settings()
+    tuning = start_tuning(link, current, settings, FlowChannel.REFERENCE)
+    pulses = 10
+    for t_ms in range(1100, 9000, 100):
+        pulses += 1
+        update = current.ingest(Sample(t_ms, 500, 400, 0, pulses, 5.0, False))
+        advance_tuning(link, current, settings, tuning, FlowChannel.REFERENCE, update)
+    assert tuning.phase is TuningPhase.STEPPING
+    assert link.moves[-1] == pytest.approx(7.0)
+
+
+def test_tuned_gains_are_saved():
+    store = MemoryStore()
+    saved = save_control_gains(store, InstrumentSettings(), PidGains(1.5, 3.0, 0.0))
+    assert (saved.control.kp, saved.control.ti_s, saved.control.td_s) == (1.5, 3.0, 0.0)
+    assert store.saved == saved

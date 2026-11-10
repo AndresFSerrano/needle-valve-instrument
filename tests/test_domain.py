@@ -8,6 +8,7 @@ from needle_valve_instrument.domain.calibration_model import CalibrationModel, c
 from needle_valve_instrument.domain.expression import ExpressionError, parse_formula
 from needle_valve_instrument.domain.flow_control import ValveSearch, flow_tolerance
 from needle_valve_instrument.domain.flow_rate import PulseRateEstimator
+from needle_valve_instrument.domain.pid import PidController, PidGains
 from needle_valve_instrument.domain.runs import FlowRun, RunDetector
 from needle_valve_instrument.domain.sample import Sample
 from needle_valve_instrument.domain.sensor_comparison import compare_sensors
@@ -16,6 +17,7 @@ from needle_valve_instrument.domain.settings import (
     ActuatorKind,
     CalibrationSettings,
     ChannelCalibration,
+    ControlSettings,
     EncoderKind,
     EncoderSettings,
     FlowChannel,
@@ -29,6 +31,14 @@ from needle_valve_instrument.domain.settings import (
     has_encoder,
     has_valve,
     validate_settings,
+)
+from needle_valve_instrument.domain.step_tuning import (
+    FirstOrderModel,
+    StepTuning,
+    TuningPhase,
+    fit_first_order,
+    simc_gains,
+    step_target,
 )
 from needle_valve_instrument.domain.units import TimeUnit, UnitSettings, VolumeUnit
 from needle_valve_instrument.domain.valve import (
@@ -367,3 +377,145 @@ def test_custom_formulas_keep_the_volume_unit_they_were_fitted_in():
     fit = fit_calibration(liters, CalibrationModel.CUSTOM, 2.0, "k*V", 1 / 1000)
     assert fit.coefficients == pytest.approx((4.0,))
     assert fit.pulses_per_ml == pytest.approx(0.004)
+
+
+class FirstOrderPlant:
+    def __init__(self, gain, time_constant_s, dead_time_s, opening, dt_s=0.1):
+        self.gain = gain
+        self.time_constant_s = time_constant_s
+        self.dt_s = dt_s
+        self.inputs = [opening] * round(dead_time_s / dt_s)
+        self.flow = gain * opening
+
+    def advance(self, opening):
+        self.inputs.append(opening)
+        delayed = self.inputs.pop(0) if len(self.inputs) > 1 else opening
+        self.flow += (self.gain * delayed - self.flow) * self.dt_s / self.time_constant_s
+        return self.flow
+
+
+def run_loop(gains, setpoint, seconds, period_s=1.0, disturbance=0.0):
+    plant = FirstOrderPlant(0.3, 2.0, 0.0, 20.0)
+    pid = PidController(gains, period_s, 20.0)
+    output = 20.0
+    ticks_per_period = round(period_s / plant.dt_s)
+    for tick in range(round(seconds / plant.dt_s)):
+        if tick % ticks_per_period == 0:
+            output = pid.update(setpoint, plant.flow - disturbance)
+        plant.advance(output)
+    return plant.flow - disturbance
+
+
+def test_pid_opens_the_valve_when_flow_is_low_and_closes_it_when_high():
+    assert PidController(PidGains(2.0), 1.0, 50.0).update(10.0, 8.0) == pytest.approx(54.0)
+    assert PidController(PidGains(2.0), 1.0, 50.0).update(10.0, 12.0) == pytest.approx(46.0)
+
+
+def test_pid_integral_removes_the_offset_that_proportional_leaves():
+    proportional = run_loop(PidGains(2.0), 9.0, 120, disturbance=2.0)
+    integral = run_loop(PidGains(2.0, 4.0), 9.0, 120, disturbance=2.0)
+    assert abs(9.0 - proportional) > 0.5
+    assert integral == pytest.approx(9.0, abs=0.05)
+
+
+def test_pid_output_is_clamped_and_does_not_wind_up():
+    pid = PidController(PidGains(5.0, 1.0), 1.0, 90.0)
+    for _ in range(20):
+        assert pid.update(100.0, 0.0) == 100.0
+    assert pid.update(10.0, 12.0) < 100.0
+
+
+def test_pid_starts_from_the_current_opening_and_differentiates_the_measurement():
+    pid = PidController(PidGains(1.0, None, 2.0), 1.0, 35.0)
+    assert pid.update(10.0, 10.0) == pytest.approx(35.0)
+    assert pid.update(20.0, 10.0) == pytest.approx(45.0)
+    assert pid.update(20.0, 12.0) == pytest.approx(35.0 + 8.0 - 4.0)
+
+
+def test_pid_skips_a_period_without_a_fresh_reading():
+    pid = PidController(PidGains(1.0, 2.0), 1.0, 50.0)
+    assert pid.update(10.0, 8.0, 100) is not None
+    assert pid.update(10.0, 8.0, 100) is None
+
+
+def step_response(gain, time_constant_s, dead_time_s, change, baseline=2.0):
+    points = []
+    for index in range(400):
+        t = index * 0.1
+        rise = 0.0 if t < dead_time_s else 1 - math.exp(-(t - dead_time_s) / time_constant_s)
+        points.append((t, baseline + gain * change * rise))
+    return points
+
+
+def test_two_point_fit_recovers_the_first_order_model():
+    points = step_response(0.3, 2.5, 0.8, 20.0)
+    model = fit_first_order(points, 2.0, 8.0, 20.0)
+    assert model.gain == pytest.approx(0.3)
+    assert model.time_constant_s == pytest.approx(2.5, rel=0.05)
+    assert model.dead_time_s == pytest.approx(0.8, abs=0.1)
+
+
+def test_two_point_fit_handles_a_downward_step():
+    points = step_response(0.3, 2.5, 0.8, -20.0, baseline=8.0)
+    model = fit_first_order(points, 8.0, 2.0, -20.0)
+    assert model.gain == pytest.approx(0.3)
+    assert model.time_constant_s == pytest.approx(2.5, rel=0.05)
+
+
+def test_simc_pi_rules():
+    gains = simc_gains(FirstOrderModel(0.5, 4.0, 1.5))
+    assert gains.kp == pytest.approx(4.0 / (0.5 * 3.0))
+    assert gains.ti_s == pytest.approx(4.0)
+    assert gains.td_s == 0.0
+    slow = simc_gains(FirstOrderModel(0.5, 40.0, 1.5))
+    assert slow.ti_s == pytest.approx(12.0)
+    fast = simc_gains(FirstOrderModel(0.5, 4.0, 0.0), tau_c_floor_s=1.0)
+    assert fast.kp == pytest.approx(8.0)
+    sampled = simc_gains(FirstOrderModel(0.5, 4.0, 1.5), period_s=2.0)
+    assert sampled.kp == pytest.approx(4.0 / (0.5 * 5.0))
+    assert simc_gains(FirstOrderModel(-0.5, 4.0, 1.0)) is None
+
+
+def test_step_goes_down_when_it_would_pass_full_opening():
+    assert step_target(30.0, 20.0) == 50.0
+    assert step_target(90.0, 20.0) == 70.0
+
+
+def drive_tuning(tuning, plant, seconds):
+    for tick in range(round(seconds / plant.dt_s)):
+        flow = plant.advance(tuning.opening)
+        if tuning.update(tick * plant.dt_s, flow, False) in (TuningPhase.DONE, TuningPhase.FAILED):
+            break
+    return tuning
+
+
+def test_step_tuning_holds_steps_and_fits_simc_gains():
+    plant = FirstOrderPlant(0.3, 2.5, 0.8, 40.0)
+    tuning = StepTuning(40.0, 20.0, 0.05)
+    assert tuning.opening == 40.0
+    drive_tuning(tuning, plant, 120)
+    assert tuning.phase is TuningPhase.DONE
+    assert tuning.opening == 60.0
+    assert tuning.model.gain == pytest.approx(0.3, rel=0.05)
+    assert tuning.model.time_constant_s == pytest.approx(2.5, rel=0.1)
+    assert tuning.model.dead_time_s == pytest.approx(0.8, abs=0.2)
+    assert tuning.gains == simc_gains(tuning.model)
+
+
+def test_step_tuning_opens_a_closed_valve_first_and_fails_without_response():
+    tuning = StepTuning(5.0, 20.0, 0.05)
+    assert tuning.opening == 30.0
+    drive_tuning(tuning, FirstOrderPlant(0.0, 2.0, 0.0, 30.0), 120)
+    assert tuning.phase is TuningPhase.FAILED
+
+
+def test_control_settings_are_validated():
+    assert validate_settings(replace(InstrumentSettings(), control=ControlSettings(period_s=0))) == [
+        SettingsIssue.INVALID_CONTROL_PERIOD
+    ]
+    assert validate_settings(replace(InstrumentSettings(), control=ControlSettings(kp=-1))) == [
+        SettingsIssue.NEGATIVE_CONTROL_GAINS
+    ]
+    assert validate_settings(replace(InstrumentSettings(), control=ControlSettings(tuning_step_percent=0))) == [
+        SettingsIssue.INVALID_TUNING_STEP
+    ]
