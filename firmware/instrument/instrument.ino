@@ -1,10 +1,11 @@
+#include "home_switch.h"
 #include "position_encoder.h"
 #include "valve_actuator.h"
 
 const unsigned long REPORT_INTERVAL_MS = 100;
 const unsigned long MIN_BLOCKED_US = 300;
 const byte LINE_CAPACITY = 72;
-const char HELLO_LINE[] = "HELLO needle-valve-instrument 3";
+const char HELLO_LINE[] = "HELLO needle-valve-instrument 5";
 
 volatile unsigned long paddlePulses = 0;
 volatile unsigned long referencePulses = 0;
@@ -25,6 +26,19 @@ NoEncoder noEncoder;
 QuadratureEncoder quadratureEncoder;
 SingleChannelEncoder singleChannelEncoder;
 PositionEncoder* encoder = &noEncoder;
+
+enum HomingState { HOMING_IDLE = 0, HOMING_SEARCHING = 1, HOMING_FOUND = 2, HOMING_FAILED = 3 };
+
+NoHomeSwitch noHomeSwitch;
+LimitSwitch limitSwitch;
+HomeSwitch* homeSwitch = &noHomeSwitch;
+int closingDirection = -1;
+HomingState homing = HOMING_IDLE;
+long homingStart = 0;
+long stallSteps = 0;
+long lastEncoderCount = 0;
+long stepsAtLastCount = 0;
+int encoderKind = 0;
 
 char line[LINE_CAPACITY];
 byte lineLength = 0;
@@ -98,22 +112,92 @@ void configureValve(int kind, const int* pins, unsigned long intervalUs) {
 }
 
 void configureEncoder(int kind, int pinA, int pinB) {
+  encoderKind = kind;
   encoder = encoderFor(kind);
   encoder->configure(pinA, pinB);
 }
 
+void configureHomeSwitch(int kind, int pin, int closing) {
+  homeSwitch = kind == 1 ? static_cast<HomeSwitch*>(&limitSwitch) : static_cast<HomeSwitch*>(&noHomeSwitch);
+  homeSwitch->configure(pin);
+  closingDirection = closing < 0 ? -1 : 1;
+  homing = HOMING_IDLE;
+}
+
+void finishHoming() {
+  valve->stop();
+  valve->setZero();
+  encoder->reset();
+  homing = HOMING_FOUND;
+}
+
+bool startHoming(long maxSteps, long stall) {
+  bool bySwitch = homeSwitch->state() != SWITCH_NONE;
+  if (!bySwitch && (encoderKind == 0 || stall <= 0)) {
+    return false;
+  }
+  if (homeSwitch->pressed()) {
+    finishHoming();
+    return true;
+  }
+  stallSteps = bySwitch ? 0 : stall;
+  lastEncoderCount = encoder->count();
+  stepsAtLastCount = valve->position();
+  homingStart = valve->position();
+  valve->moveBy(closingDirection * maxSteps);
+  homing = HOMING_SEARCHING;
+  return true;
+}
+
+void cancelHoming() {
+  if (homing == HOMING_SEARCHING) {
+    homing = HOMING_IDLE;
+  }
+}
+
+bool stalled() {
+  if (stallSteps <= 0) {
+    return false;
+  }
+  long count = encoder->count();
+  if (count != lastEncoderCount) {
+    lastEncoderCount = count;
+    stepsAtLastCount = valve->position();
+    return false;
+  }
+  return labs(valve->position() - stepsAtLastCount) >= stallSteps;
+}
+
+void watchHomeSwitch() {
+  homeSwitch->update();
+  if (homing == HOMING_SEARCHING) {
+    if (homeSwitch->pressed() || stalled()) {
+      finishHoming();
+    } else if (valve->state() != ACTUATOR_MOVING) {
+      homing = HOMING_FAILED;
+      valve->moveTo(homingStart);
+    }
+    return;
+  }
+  if (homeSwitch->pressed() && valve->state() == ACTUATOR_MOVING && valve->direction() == closingDirection) {
+    valve->stop();
+  }
+}
+
 bool handleConfiguration() {
-  int paddle, reference, beam, threshold, kind, encoderKind, encoderA, encoderB;
+  int paddle, reference, beam, threshold, kind, encoderKind, encoderA, encoderB, switchKind, switchPin, closing;
   int pins[4];
   unsigned long intervalUs;
-  int fields = sscanf(line, "CFG %d %d %d %d %d %d %d %d %d %lu %d %d %d", &paddle, &reference, &beam, &threshold,
-                      &kind, &pins[0], &pins[1], &pins[2], &pins[3], &intervalUs, &encoderKind, &encoderA, &encoderB);
-  if (fields != 13) {
+  int fields = sscanf(line, "CFG %d %d %d %d %d %d %d %d %d %lu %d %d %d %d %d %d", &paddle, &reference, &beam,
+                      &threshold, &kind, &pins[0], &pins[1], &pins[2], &pins[3], &intervalUs, &encoderKind, &encoderA,
+                      &encoderB, &switchKind, &switchPin, &closing);
+  if (fields != 16) {
     return false;
   }
   configureSensors(paddle, reference, beam, threshold);
   configureValve(kind, pins, intervalUs);
   configureEncoder(encoderKind, encoderA, encoderB);
+  configureHomeSwitch(switchKind, switchPin, closing);
   configured = true;
   Serial.println(F("READY"));
   return true;
@@ -121,19 +205,28 @@ bool handleConfiguration() {
 
 void handleLine() {
   long target;
+  long stall = 0;
   unsigned long intervalUs;
   if (strcmp(line, "WHO?") == 0) {
     Serial.println(HELLO_LINE);
   } else if (strcmp(line, "RST") == 0) {
     resetCounters();
   } else if (strcmp(line, "STP") == 0) {
+    cancelHoming();
     valve->stop();
   } else if (strcmp(line, "ZER") == 0) {
+    cancelHoming();
     valve->setZero();
     encoder->reset();
+  } else if (sscanf(line, "HOM %ld %ld", &target, &stall) >= 1) {
+    if (!startHoming(target, stall)) {
+      Serial.println(F("ERR"));
+    }
   } else if (sscanf(line, "MOV %ld", &target) == 1) {
+    cancelHoming();
     valve->moveTo(target);
   } else if (sscanf(line, "JOG %ld", &target) == 1) {
+    cancelHoming();
     valve->moveBy(target);
   } else if (sscanf(line, "SPD %lu", &intervalUs) == 1) {
     valve->setInterval(intervalUs);
@@ -175,7 +268,11 @@ void report(unsigned long now) {
   Serial.print(' ');
   Serial.print(valve->state());
   Serial.print(' ');
-  Serial.println(encoder->count());
+  Serial.print(encoder->count());
+  Serial.print(' ');
+  Serial.print(homeSwitch->state());
+  Serial.print(' ');
+  Serial.println(homing);
 }
 
 void setup() {
@@ -187,6 +284,7 @@ void loop() {
   readCommands();
   valve->update();
   encoder->update(valve->direction());
+  watchHomeSwitch();
   unsigned long now = millis();
   if (configured && now - lastReportMs >= REPORT_INTERVAL_MS) {
     lastReportMs = now;
