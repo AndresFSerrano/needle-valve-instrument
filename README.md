@@ -45,9 +45,15 @@ La posición *p* de la válvula equivale a *n* vueltas y *s* pasos:
 
 ![n = n máximo sobre p máximo por p; s = n por pasos por vuelta](docs/formulas/valvula.png)
 
-En modo automático la aplicación lleva el caudal *Q* al caudal deseado *Q\** moviendo la válvula con pasos *Δp*. El primer paso es un cuarto del recorrido. Cada vez que el caudal pasa al otro lado de *Q\** el paso se reduce a la mitad, y mientras sigue del mismo lado crece un 20 %. La válvula se detiene cuando el error queda dentro de la tolerancia *δQ*, que es el 5 % de *Q\** o la resolución del sensor en la ventana *τ* si esta es mayor, y vuelve a moverse cuando el error supera el doble de *δQ*. Entre una corrección y la siguiente espera el mismo tiempo que el barrido en cada posición:
+En modo automático la aplicación lleva el caudal *Q* al caudal deseado *Q\** moviendo la válvula con pasos *Δp*. El primer paso es un cuarto del recorrido. Cada vez que el caudal pasa al otro lado de *Q\** el paso se reduce a la mitad, y mientras sigue del mismo lado crece un 20 %. La válvula se detiene cuando el error queda dentro de la tolerancia *δQ*, que es el 5 % de *Q\** o la resolución del sensor en la ventana *τ* si esta es mayor, y vuelve a moverse cuando el error supera el doble de *δQ*. Entre una corrección y la siguiente espera el tiempo *T* de **Control** en Configuración, 2 s por defecto:
 
 ![p siguiente = p actual + Δp por el signo del error; tolerancia = máximo entre 5 % de Q* y 1/(k τ)](docs/formulas/control.png)
+
+Esa búsqueda es el método por defecto. En Configuración, **Control** permite cambiarla por un PID, que cada periodo *T* fija la apertura *u* de la válvula, en porcentaje, a partir del error *e* entre *Q\** y *Q*. La acción integral corrige el error que queda, y se congela mientras la apertura está en 0 % o en 100 %. La derivada usa el caudal medido, así un cambio de *Q\** no produce un salto. Al aplicar un caudal deseado el PID arranca desde la apertura que tiene la válvula, y si en un periodo no llegó una lectura nueva espera al siguiente.
+
+**Sintonizar** calcula *Kp* y *Ti* con una prueba de escalón. Primero mantiene la apertura hasta que el caudal se estabiliza, y si la válvula está por debajo del 10 % la lleva antes al 30 %. Luego abre un 20 % más, o cierra un 20 % si no cabe, y registra el caudal hasta que vuelve a estabilizarse o pasa un minuto. De esa respuesta salen la ganancia *K*, la constante de tiempo *τ* y el retardo *θ* de un modelo de primer orden, con los instantes en que el caudal recorre el 28,3 % y el 63,2 % del cambio. Las ganancias salen de las reglas SIMC de Skogestad, que suman al retardo la mitad del periodo. Quedan guardadas en Configuración y la válvula se queda quieta hasta que se aplique un caudal deseado:
+
+![PID con derivada sobre la medición, modelo de primer orden con retardo, ajuste de dos puntos y reglas SIMC](docs/formulas/pid.png)
 
 ## Instalación
 
@@ -79,12 +85,12 @@ La aplicación funciona aunque falte alguna parte del montaje y tiene tres pesta
 |---|---|
 | Medición | Modo y caudal deseado, motor y válvula, gráfica en vivo con la hora y corridas |
 | Calibración | Modelo de calibración con R², comparación entre sensores, curva de la válvula y corridas con su uso |
-| Configuración | Partes conectadas, conexiones cable por cable, placa, pines, motor, encoder, unidades y carpeta de datos |
+| Configuración | Partes conectadas, conexiones cable por cable, placa, pines, motor, encoder, control, unidades y carpeta de datos |
 
 1. **Conectar** detecta la placa. Si aún no tiene el programa, **Cargar programa** lo instala.
 2. En Configuración, **Partes conectadas** marca lo que está montado, y lo demás desaparece de la pantalla y del esquema. Con solo el YF-S401, sus tres cables van directo al Arduino. **Unidades** fija el volumen (mL, L, cm³, m³, in³, ft³, gal o fl oz) y el tiempo (s, min o h), y el caudal se muestra en volumen por tiempo.
 3. **Líquido** o **Gas**, en el encabezado, elige el fluido de trabajo.
-4. **Modo** define quién mueve la válvula. En **Manual** la mueven los mandos de **Motor y válvula**. En **Automático** solo se elige el sensor y el caudal deseado. La aplicación mueve la válvula hasta alcanzarlo, necesita la calibración guardada de ese sensor y bloquea los mandos manuales.
+4. **Modo** define quién mueve la válvula. En **Manual** la mueven los mandos de **Motor y válvula**. En **Automático** se elige el sensor y el caudal deseado, que solo cuenta al pulsar **Aplicar** o Enter. La aplicación mueve la válvula hasta alcanzarlo, necesita la calibración guardada de ese sensor y bloquea los mandos manuales. Con el método PID aparece además **Sintonizar**, y **Detener** cancela la sintonía.
 5. **Motor y válvula** mueve el motor por pasos, vueltas o posición. **Iniciar barrido** recorre todas las posiciones con una espera fija y regresa a cero.
 6. Cada paso de fluido aparece como una corrida. La corrida se cierra tras una pausa de más de 2 s o cuando la válvula empieza a moverse, y queda con su posición y su fluido. En la tabla se escribe el volumen, y la columna **Uso** la marca como **Calibración** o **Prueba**. **Exportar** guarda la tabla en CSV, con el separador elegido, o en Excel.
 7. En la pestaña Calibración se elige el modelo y se ven sus coeficientes y su R². Al pulsar un punto se marca su corrida en la tabla, y **Descartar** la quita del ajuste. **Guardar** fija el modelo con sus corridas, que se pueden revisar al abrir de nuevo la aplicación.
@@ -93,7 +99,7 @@ La aplicación funciona aunque falte alguna parte del montaje y tiene tres pesta
 
 La calibración y el montaje se guardan en `config/instrument.json`, que va en el repositorio, así que cada commit los lleva a los demás computadores. El puerto, la ruta de arduino-cli, el fluido y las unidades quedan en cada computador.
 
-El puerto `simulador` permite usar la aplicación sin hardware. Da un caudal continuo que sigue la apertura de la válvula, y la pantalla lo marca como **Simulado**.
+El puerto `simulador` permite usar la aplicación sin hardware. Da un caudal continuo que sigue la apertura de la válvula con un retardo de 0,5 s y una constante de tiempo de 2 s, y la pantalla lo marca como **Simulado**.
 
 Cada toma genera tres archivos: `muestras_<fecha>.csv`, `corridas_<fecha>.csv`, con el fluido y el uso de cada corrida, y `configuracion_<fecha>.json`, con la configuración usada. Estos archivos guardan siempre mL y segundos. Los del simulador llevan además el prefijo `simulado_`.
 
@@ -104,17 +110,18 @@ Texto a 115200 baudios, una orden por línea.
 | Orden | Efecto |
 |---|---|
 | `WHO?` | Pide la identificación de la placa |
-| `CFG <paletas> <yf> <a0> <a1> <motor> <p1> <p2> <p3> <p4> <intervalo> <encoder> <a> <b>` | Configura pines, motor y encoder |
+| `CFG <paletas> <yf> <a0> <a1> <motor> <p1> <p2> <p3> <p4> <intervalo> <encoder> <a> <b> <final> <pin final> <cierre>` | Configura pines, motor, encoder y final de carrera |
 | `MOV <pasos>` | Va a una posición absoluta |
 | `JOG <pasos>` | Se mueve de forma relativa |
 | `SPD <µs>` | Cambia el intervalo entre pasos |
 | `STP` | Detiene el motor |
 | `ZER` | Fija el cero del motor y del encoder |
+| `HOM <pasos>` | Cierra hasta que el final de carrera se cierre, como mucho `<pasos>`, y ahí fija el cero |
 | `RST` | Pone en cero los contadores de pulsos |
 
-En `CFG`, `<motor>` es 0 sin motor, 1 para STEP/DIR y 2 para 4 fases. `<encoder>` es 0 sin encoder, 1 de cuadratura y 2 de un canal. El de un canal usa solo `<a>`, cuenta un flanco por diente y toma el sentido del motor.
+En `CFG`, `<motor>` es 0 sin motor, 1 para STEP/DIR y 2 para 4 fases. `<encoder>` es 0 sin encoder, 1 de cuadratura y 2 de un canal. El de un canal usa solo `<a>`, cuenta un flanco por diente y toma el sentido del motor. `<final>` es 1 si hay final de carrera, entre `<pin final>` y GND, y `<cierre>` es el signo de los pasos que cierran la válvula (−1, o 1 con el giro invertido).
 
-La placa responde cada 100 ms con `S <t_ms> <a0> <a1> <paletas> <yf> <pasos> <estado> <encoder>`. El motor avanza sin bloquear el programa, así que las lecturas siguen llegando mientras gira.
+La placa responde cada 100 ms con `S <t_ms> <a0> <a1> <paletas> <yf> <pasos> <estado> <encoder> <final> <cero>`, donde `<final>` es el final de carrera (0 sin él, 1 abierto, 2 cerrado) y `<cero>` el estado de la búsqueda del cero. El motor avanza sin bloquear el programa, así que las lecturas siguen llegando mientras gira.
 
 ## Estructura
 

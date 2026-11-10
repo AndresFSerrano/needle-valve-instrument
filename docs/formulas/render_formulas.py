@@ -8,7 +8,7 @@ OUTPUT = Path(__file__).resolve().parent
 DPI = 150
 FONT_SIZE = 14
 LINE_HEIGHT_IN = 0.5
-LINE_HEIGHTS_IN = {"incertidumbre": 0.72, "calibracion": 0.62, "comparacion": 0.55, "control": 0.55, "modelos": 0.5, "ajuste": 0.75}
+LINE_HEIGHTS_IN = {"incertidumbre": 0.72, "calibracion": 0.62, "comparacion": 0.55, "control": 0.55, "pid": 0.62, "modelos": 0.5, "ajuste": 0.75}
 FIGURE_WIDTH_IN = 6.0
 STYLE = {"mathtext.fontset": "cm", "savefig.facecolor": "white"}
 EQUATIONS = {
@@ -43,6 +43,13 @@ EQUATIONS = {
     "control": (
         r"p_{j+1} = p_j + \Delta p_j\,\mathrm{sgn}(Q^{*} - Q_j)",
         r"\delta Q = \max\,(0{,}05\,Q^{*},\ 1/(k\,\tau))",
+    ),
+    "pid": (
+        r"u_j = K_p\left(e_j + \frac{T}{T_i}\sum_{i \leq j} e_i\right) - K_p\,T_d\,\frac{Q_j - Q_{j-1}}{T},\quad e_j = Q^{*} - Q_j",
+        r"Q(t) = Q_0 + K\,\Delta u\,\left(1 - e^{-(t-\theta)/\tau}\right)",
+        r"\tau = 1{,}5\,(t_{63} - t_{28}),\quad \theta = t_{63} - \tau",
+        r"\tau_c = \max\,(\theta',\ 1\ \mathrm{s}),\quad \theta' = \theta + T/2",
+        r"K_p = \frac{\tau}{K\,(\tau_c + \theta')},\quad T_i = \min\,(\tau,\ 4\,(\tau_c + \theta'))",
     ),
 }
 

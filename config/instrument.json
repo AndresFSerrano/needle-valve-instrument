@@ -11,7 +11,7 @@
     "paddle_connected": false
   },
   "valve": {
-    "actuator": "none",
+    "actuator": "four_phase",
     "turns": 2.5,
     "positions": 10,
     "sweep_dwell_s": 5.0,
@@ -29,11 +29,15 @@
     }
   },
   "encoder": {
-    "kind": "none",
+    "kind": "single_channel",
     "pin_a": 4,
     "pin_b": 5,
-    "counts_per_turn": 80,
+    "counts_per_turn": 20,
     "inverted": false
+  },
+  "home_switch": {
+    "connected": false,
+    "pin": 12
   },
   "measurement": {
     "run_channel": "reference",
@@ -41,6 +45,14 @@
     "min_run_pulses": 5,
     "rate_window_ms": 1000,
     "volume_resolution_ml": 2.0
+  },
+  "control": {
+    "method": "search",
+    "kp": 2.0,
+    "ti_s": 4.0,
+    "td_s": 0.0,
+    "period_s": 2.0,
+    "tuning_step_percent": 20.0
   },
   "calibrations": {
     "liquid": {
