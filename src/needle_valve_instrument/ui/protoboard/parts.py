@@ -17,6 +17,8 @@ from needle_valve_instrument.ui.protoboard.geometry import (
     ENCODER_RECT,
     FLOW_CENTER,
     FLOW_LEADS,
+    HOME_SWITCH_PINS,
+    HOME_SWITCH_RECT,
     LED_LEGS,
     MOTOR_RECT,
     POWER_HEADER_Y,
@@ -46,6 +48,9 @@ UNO_EDGE = "#00646a"
 BROWN = "#7a4a21"
 ORANGE = "#e87d1e"
 TOLERANCE = "#c9a227"
+MARKER = "#e4572e"
+PRESSED_TOP = "#2fa35a"
+PRESSED_BOTTOM = "#1b6e3a"
 BANDS_10K = (BROWN, BLACK, ORANGE, TOLERANCE)
 BANDS_220 = (RED, RED, BROWN, TOLERANCE)
 
@@ -263,14 +268,14 @@ def _draw_uno_labels(painter):
         _text(painter, QRectF(x - 13, bottom, 26, 15), text, 8, "#ffffff")
 
 
-def draw_paddle_sensor(painter):
+def draw_paddle_sensor(painter, angle=0.0):
     tube = TUBE_RECT
     for x in (tube.left() - 28, tube.right()):
         _box(painter, QRectF(x, tube.top() + 11, 28, tube.height() - 22), "#f1f3f4", "#b5bbc2", 3)
     painter.setPen(QPen(QColor("#8fb2c8"), 1.4))
     painter.setBrush(_vertical_gradient(tube, "#d7ecf7", "#a9d3ea"))
     painter.drawRoundedRect(tube, 8, 8)
-    _draw_rotor(painter, QPointF(1075.0, tube.center().y()))
+    _draw_rotor(painter, QPointF(1075.0, tube.center().y()), angle)
     _draw_flow_arrow(painter, tube)
     _draw_diode(painter, LED_LEGS, tube.top(), "#f6f7fb", "LED IR", True)
     _draw_diode(painter, RECEIVER_LEGS, tube.bottom(), "#17191c", "Receptor IR", False)
@@ -279,13 +284,19 @@ def draw_paddle_sensor(painter):
     _text(painter, title, "Sensor de paletas", 13, INK, align, True)
 
 
-def _draw_rotor(painter, center):
+def _draw_rotor(painter, center, angle):
+    painter.save()
+    painter.translate(center)
+    painter.rotate(angle)
     painter.setPen(QPen(QColor("#3a3d42"), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
-    painter.drawLine(QPointF(center.x() - 17, center.y() - 17), QPointF(center.x() + 17, center.y() + 17))
-    painter.drawLine(QPointF(center.x() - 17, center.y() + 17), QPointF(center.x() + 17, center.y() - 17))
+    painter.drawLine(QPointF(-17, -17), QPointF(17, 17))
+    painter.drawLine(QPointF(-17, 17), QPointF(17, -17))
+    painter.setPen(QPen(QColor(MARKER), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+    painter.drawLine(QPointF(5, -5), QPointF(17, -17))
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor(METAL))
-    painter.drawEllipse(center, 4, 4)
+    painter.drawEllipse(QPointF(0, 0), 4, 4)
+    painter.restore()
 
 
 def _draw_flow_arrow(painter, tube):
@@ -316,7 +327,7 @@ def _draw_diode(painter, legs, edge_y, color, label, above):
     _text(painter, QRectF(center_x + 26, body_y + 2, 110, 20), label, 13, INK, align, True)
 
 
-def draw_flow_sensor(painter):
+def draw_flow_sensor(painter, angle=0.0):
     center = FLOW_CENTER
     for x in (center.x() - 98, center.x() + 48):
         _box(painter, QRectF(x, center.y() - 10, 50, 20), "#f3f4f5", "#a8aeb6", 3)
@@ -328,15 +339,30 @@ def draw_flow_sensor(painter):
     painter.setPen(QPen(QColor("#a9afb7"), 1.6))
     painter.setBrush(QColor("#c9d6df"))
     painter.drawEllipse(center, 28, 28)
-    painter.setPen(QPen(QColor("#5e6b76"), 3))
-    for dx, dy in ((20, 0), (0, 20), (14, 14), (14, -14)):
-        painter.drawLine(QPointF(center.x() - dx, center.y() - dy), QPointF(center.x() + dx, center.y() + dy))
+    _draw_flow_blades(painter, center, angle)
     leads = (("rojo", RED), ("negro", BLACK), ("amarillo", "#e0b000"))
     for name, color in leads:
         point = FLOW_LEADS[name]
         painter.setPen(QPen(QColor(color), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         painter.drawLine(point, QPointF(center.x() - 48, center.y() + (point.y() - center.y()) * 0.55))
     _text(painter, QRectF(center.x() - 60, center.y() + 58, 120, 20), "YF-S401", 14, INK, bold=True)
+
+
+def _draw_flow_blades(painter, center, angle):
+    painter.save()
+    painter.translate(center)
+    painter.rotate(angle)
+    painter.setPen(QPen(QColor("#5e6b76"), 3))
+    for dx, dy in ((20, 0), (0, 20), (14, 14), (14, -14)):
+        painter.drawLine(QPointF(-dx, -dy), QPointF(dx, dy))
+    painter.setPen(QPen(QColor(MARKER), 3.4))
+    painter.drawLine(QPointF(0, -6), QPointF(0, -20))
+    painter.restore()
+
+
+def _draw_spin_label(painter, rect, spin, color):
+    if spin is not None:
+        _text(painter, rect, spin.label, 12, color, bold=True)
 
 
 def draw_driver(painter, actuator):
@@ -385,14 +411,18 @@ def _draw_four_phase_driver(painter, actuator):
     _text(painter, label, "Driver ULN2003", 16, "#ffffff", bold=True)
 
 
-def draw_motor(painter, actuator):
+def draw_motor(painter, actuator, spin=None):
     if actuator is ActuatorKind.STEP_DIR:
-        _draw_square_motor(painter)
+        _draw_square_motor(painter, spin)
     elif actuator is ActuatorKind.FOUR_PHASE:
-        _draw_round_motor(painter)
+        _draw_round_motor(painter, spin)
 
 
-def _draw_square_motor(painter):
+def _motor_label_rect(rect):
+    return QRectF(rect.left(), rect.center().y() + 32, rect.width(), 20)
+
+
+def _draw_square_motor(painter, spin):
     rect = MOTOR_RECT
     _shadow(painter, rect, 8)
     painter.setPen(QPen(QColor("#15171a"), 1.2))
@@ -404,11 +434,12 @@ def _draw_square_motor(painter):
     far_y = rect.height() - 14
     for dx, dy in ((14, 14), (far_x, 14), (14, far_y), (far_x, far_y)):
         painter.drawEllipse(QPointF(rect.left() + dx, rect.top() + dy), 5, 5)
-    _draw_motor_shaft(painter, rect)
+    _draw_motor_shaft(painter, rect, spin)
+    _draw_spin_label(painter, _motor_label_rect(rect), spin, "#ffffff")
     _text(painter, QRectF(rect.left(), rect.bottom() + 2, rect.width(), 20), "Motor de paso", 13, INK, bold=True)
 
 
-def _draw_round_motor(painter):
+def _draw_round_motor(painter, spin):
     rect = MOTOR_RECT
     _shadow(painter, rect, 75)
     painter.setPen(QPen(QColor("#878d94"), 1.2))
@@ -417,20 +448,30 @@ def _draw_round_motor(painter):
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor("#2e62b5"))
     painter.drawRoundedRect(QRectF(rect.center().x() - 34, rect.top() - 6, 68, 18), 4, 4)
-    _draw_motor_shaft(painter, rect)
+    _draw_motor_shaft(painter, rect, spin)
+    _draw_spin_label(painter, _motor_label_rect(rect), spin, INK)
     _text(painter, QRectF(rect.left(), rect.bottom() + 2, rect.width(), 20), "Motor de paso", 13, INK, bold=True)
 
 
-def _draw_motor_shaft(painter, rect):
+def _draw_motor_shaft(painter, rect, spin):
     center = rect.center()
     painter.setPen(QPen(QColor("#7b8087"), 1))
     painter.setBrush(QColor("#c5c9ce"))
     painter.drawEllipse(center, 28, 28)
+    painter.save()
+    painter.translate(center)
+    painter.rotate(spin.angle if spin is not None else 0.0)
+    painter.setPen(QPen(QColor(MARKER), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.drawLine(QPointF(0, -12), QPointF(0, -24))
+    painter.setPen(QPen(QColor("#7b8087"), 1))
     painter.setBrush(QColor("#f0f1f3"))
-    painter.drawEllipse(center, 9, 9)
+    painter.drawEllipse(QPointF(0, 0), 9, 9)
+    painter.setPen(QPen(QColor("#7b8087"), 1.6))
+    painter.drawLine(QPointF(-7, -5), QPointF(7, -5))
+    painter.restore()
 
 
-def draw_encoder(painter, kind):
+def draw_encoder(painter, kind, spin=None):
     rect = ENCODER_RECT
     painter.setPen(QPen(QColor("#6f757d"), 2.4, Qt.PenStyle.DashLine))
     coupling_y = rect.center().y()
@@ -441,21 +482,65 @@ def draw_encoder(painter, kind):
     painter.setPen(QPen(QColor("#0f3f33"), 1.2))
     painter.setBrush(_vertical_gradient(rect, "#1c6d58", "#11493b"))
     painter.drawRoundedRect(rect, 5, 5)
-    disc = QPointF(rect.right() - 36, coupling_y)
-    painter.setPen(QPen(QColor("#2b2e33"), 1.2))
-    painter.setBrush(QColor("#3b3f45"))
-    painter.drawEllipse(disc, 24, 24)
-    painter.setPen(QPen(QColor("#d8dce0"), 1.2))
-    for dx, dy in ((14, 0), (0, 14), (10, 10), (10, -10)):
-        painter.drawLine(QPointF(disc.x() - dx, disc.y() - dy), QPointF(disc.x() + dx, disc.y() + dy))
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(METAL))
-    painter.drawEllipse(disc, 6, 6)
+    _draw_encoder_disc(painter, QPointF(rect.right() - 36, coupling_y), spin)
     align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
     for name in ("VCC", "GND", *encoder_signal_names(kind)):
         point = ENCODER_PINS[name]
         _text(painter, QRectF(point.x() + 13, point.y() - 8, 38, 16), name, 10, "#ffffff", align, True)
-    _text(painter, QRectF(rect.left() + 56, rect.top(), 110, rect.height()), "Encoder", 16, "#ffffff", bold=True)
+    if spin is None:
+        _text(painter, QRectF(rect.left() + 56, rect.top(), 110, rect.height()), "Encoder", 16, "#ffffff", bold=True)
+        return
+    _text(painter, QRectF(rect.left() + 56, rect.top() + 8, 110, 24), "Encoder", 16, "#ffffff", bold=True)
+    _draw_spin_label(painter, QRectF(rect.left() + 56, rect.top() + 34, 110, 20), spin, "#dff5ec")
+
+
+def _draw_encoder_disc(painter, center, spin):
+    painter.save()
+    painter.translate(center)
+    painter.rotate(spin.angle if spin is not None else 0.0)
+    painter.setPen(QPen(QColor("#2b2e33"), 1.2))
+    painter.setBrush(QColor("#3b3f45"))
+    painter.drawEllipse(QPointF(0, 0), 24, 24)
+    painter.setPen(QPen(QColor("#d8dce0"), 1.2))
+    for dx, dy in ((14, 0), (0, 14), (10, 10), (10, -10)):
+        painter.drawLine(QPointF(-dx, -dy), QPointF(dx, dy))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(MARKER))
+    painter.drawEllipse(QPointF(0, -19), 3.6, 3.6)
+    painter.setBrush(QColor(METAL))
+    painter.drawEllipse(QPointF(0, 0), 6, 6)
+    painter.restore()
+
+
+def draw_home_switch(painter, pressed=False):
+    body = HOME_SWITCH_RECT
+    if not pressed:
+        tip = QPointF(body.right() + 14, body.top() + 14)
+        _draw_switch_lever(painter, tip, QPointF(tip.x() + 4, tip.y() + 4))
+    for point in HOME_SWITCH_PINS.values():
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(METAL))
+        painter.drawRect(QRectF(point.x() - 4, body.bottom(), 8, point.y() - body.bottom()))
+    _shadow(painter, body, 4)
+    painter.setPen(QPen(QColor("#000000"), 1))
+    top, bottom = (PRESSED_TOP, PRESSED_BOTTOM) if pressed else ("#3b3f45", "#1c1e22")
+    painter.setBrush(_vertical_gradient(body, top, bottom))
+    painter.drawRoundedRect(body, 4, 4)
+    for name, point in HOME_SWITCH_PINS.items():
+        _text(painter, QRectF(point.x() - 18, body.bottom() - 18, 36, 16), name, 10, "#ffffff", bold=True)
+    _text(painter, QRectF(body.left(), body.top() + 4, body.width(), 18), "Final de carrera", 11, "#ffffff", bold=True)
+    if pressed:
+        tip = QPointF(body.right() - 6, body.top() - 1)
+        _draw_switch_lever(painter, tip, QPointF(tip.x(), tip.y() - 5))
+
+
+def _draw_switch_lever(painter, tip, roller):
+    body = HOME_SWITCH_RECT
+    painter.setPen(QPen(QColor(METAL), 3))
+    painter.drawLine(QPointF(body.left() + 20, body.top() - 2), tip)
+    painter.setPen(QPen(QColor("#2b2e33"), 1))
+    painter.setBrush(QColor("#2b2e33"))
+    painter.drawEllipse(roller, 7, 7)
 
 
 def draw_supply(painter):

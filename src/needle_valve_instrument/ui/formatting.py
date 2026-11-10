@@ -1,7 +1,9 @@
 from math import floor, isfinite, log10
 
+from needle_valve_instrument.domain.sample import HomingState
 from needle_valve_instrument.domain.settings import FlowChannel, Fluid, RunPurpose
 from needle_valve_instrument.domain.units import TimeUnit, VolumeUnit
+from needle_valve_instrument.domain.valve import opening_percent
 
 CHANNEL_NAMES = {FlowChannel.REFERENCE: "YF-S401", FlowChannel.PADDLE: "Paletas"}
 FLUID_NAMES = {Fluid.LIQUID: "Líquido", Fluid.GAS: "Gas"}
@@ -53,3 +55,9 @@ def flow_text(rate_hz, calibration, units):
     if calibration is None or calibration.pulses_per_ml <= 0:
         return decimal(rate_hz, 1), "pulsos/s"
     return significant(units.flow_from_ml_s(rate_hz / calibration.pulses_per_ml)), flow_unit_name(units)
+
+
+def opening_text(position, valve, homing=None):
+    if homing is HomingState.SEARCHING:
+        return "—"
+    return f"{decimal(max(0.0, opening_percent(position, valve)), 0)} %"

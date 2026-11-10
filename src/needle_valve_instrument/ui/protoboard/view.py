@@ -1,10 +1,11 @@
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPathStroker, QPen
 from PySide6.QtWidgets import QWidget
 
 from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind
-from needle_valve_instrument.domain.wiring import WireRole
+from needle_valve_instrument.domain.wiring import Device, DeviceTerminal, WireRole
 from needle_valve_instrument.ui.protoboard.geometry import CANVAS_HEIGHT, CANVAS_WIDTH
+from needle_valve_instrument.ui.protoboard.live import BenchSignal, GlowTracker
 from needle_valve_instrument.ui.protoboard.parts import (
     draw_arduino,
     draw_board_components,
@@ -12,6 +13,7 @@ from needle_valve_instrument.ui.protoboard.parts import (
     draw_driver,
     draw_encoder,
     draw_flow_sensor,
+    draw_home_switch,
     draw_motor,
     draw_paddle_sensor,
     draw_panel,
@@ -31,12 +33,26 @@ ROLE_COLORS = {
     WireRole.REFERENCE: "#e0b000",
     WireRole.MOTOR: "#d9539c",
     WireRole.ENCODER: "#6f4bd8",
+    WireRole.HOME_SWITCH: "#d8862b",
 }
 DIM_ALPHA = 42
 WIRE_WIDTH = 4.6
 SELECTED_WIDTH = 6.6
 CAP_RADIUS = 9.5
 PICK_WIDTH = 14.0
+GLOW_WIDTH = 4.0
+GLOW_INTERVAL_MS = 30
+ROLE_SIGNALS = {
+    WireRole.HOME_SWITCH: BenchSignal.SWITCH,
+    WireRole.ENCODER: BenchSignal.ENCODER,
+    WireRole.REFERENCE: BenchSignal.REFERENCE,
+    WireRole.PADDLE: BenchSignal.PADDLE,
+    WireRole.MOTOR: BenchSignal.MOTOR,
+}
+
+
+def _is_arduino(terminal):
+    return isinstance(terminal, DeviceTerminal) and terminal.device is Device.ARDUINO
 
 
 def role_color(role):
@@ -52,8 +68,31 @@ class ProtoboardView(QWidget):
         self.board_name = board_name
         self.highlighted = None
         self.paths = {}
+        self.bench = None
+        self.glow = GlowTracker()
+        self.clock = QElapsedTimer()
+        self.clock.start()
+        self.glow_timer = QTimer(self)
+        self.glow_timer.setInterval(GLOW_INTERVAL_MS)
+        self.glow_timer.timeout.connect(self._fade_glow)
         self.wire_clicked.connect(self.highlight)
         self.setMinimumSize(300, 200)
+
+    def show_bench(self, bench):
+        self.bench = bench
+        if bench is None:
+            self.glow.clear()
+            self.glow_timer.stop()
+        else:
+            self.glow.trigger(bench.changed, self.clock.elapsed())
+            if bench.changed and not self.glow_timer.isActive():
+                self.glow_timer.start()
+        self.update()
+
+    def _fade_glow(self):
+        if not self.glow.is_active(self.clock.elapsed()):
+            self.glow_timer.stop()
+        self.update()
 
     def show_plan(self, plan, board_name):
         self.plan = plan
@@ -104,35 +143,52 @@ class ProtoboardView(QWidget):
             draw_breadboard(painter)
         if self.plan.paddle:
             draw_board_components(painter)
-            draw_paddle_sensor(painter)
+            draw_paddle_sensor(painter, self.bench.paddle_angle if self.bench else 0.0)
         draw_arduino(painter, self.board_name)
-        draw_flow_sensor(painter)
+        bench = self.bench
+        draw_flow_sensor(painter, bench.flow_angle if bench else 0.0)
         if self.plan.actuator is not ActuatorKind.NONE:
             draw_driver(painter, self.plan.actuator)
-            draw_motor(painter, self.plan.actuator)
+            draw_motor(painter, self.plan.actuator, bench.motor if bench else None)
             draw_supply(painter)
         if self.plan.encoder is not EncoderKind.NONE:
-            draw_encoder(painter, self.plan.encoder)
+            draw_encoder(painter, self.plan.encoder, bench.encoder if bench else None)
+        if self.plan.home_switch:
+            draw_home_switch(painter, bool(bench and bench.switch_pressed))
 
     def _draw_wires(self, painter):
+        now_ms = self.clock.elapsed()
         for wire in sorted(self.plan.wires, key=self._draw_order):
-            self._draw_wire(painter, wire)
+            self._draw_wire(painter, wire, self._glow_level(wire, now_ms))
 
     def _draw_order(self, wire):
         return wire.number == self.highlighted
 
-    def _draw_wire(self, painter, wire):
+    def _glow_level(self, wire, now_ms):
+        signal = ROLE_SIGNALS.get(wire.role)
+        if self.bench is None or signal is None:
+            return 0.0
+        return self.glow.level(signal, now_ms)
+
+    def _draw_wire(self, painter, wire, glow):
         path = self.paths[wire.number]
         selected = wire.number == self.highlighted
-        dimmed = self.highlighted is not None and not selected
+        dimmed = self.highlighted is not None and not selected and glow == 0.0
         color = role_color(wire.role)
-        width = SELECTED_WIDTH if selected else WIRE_WIDTH
+        width = (SELECTED_WIDTH if selected else WIRE_WIDTH) + GLOW_WIDTH * glow
+        if glow > 0.0:
+            halo = QColor(color.lighter(150))
+            halo.setAlpha(int(110 * glow))
+            self._stroke(painter, path, halo, width + 7.0 * glow)
+            color = color.lighter(100 + int(45 * glow))
         self._stroke(painter, path, self._with_alpha(color.darker(160), dimmed), width + 1.6)
         self._stroke(painter, path, self._with_alpha(color, dimmed), width)
-        shine = QColor(255, 255, 255, 18 if dimmed else 80)
+        shine = QColor(255, 255, 255, 18 if dimmed else int(80 + 120 * glow))
         self._stroke(painter, path, shine, 1.3)
-        self._draw_cap(painter, path.pointAtPercent(0.0), wire.number, color, dimmed)
-        self._draw_cap(painter, path.pointAtPercent(1.0), wire.number, color, dimmed)
+        if not _is_arduino(wire.start):
+            self._draw_cap(painter, path.pointAtPercent(0.0), wire.number, color, dimmed)
+        if not _is_arduino(wire.end):
+            self._draw_cap(painter, path.pointAtPercent(1.0), wire.number, color, dimmed)
 
     def _stroke(self, painter, path, color, width):
         pen = QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)

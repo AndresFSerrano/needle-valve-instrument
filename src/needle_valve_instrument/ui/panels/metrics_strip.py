@@ -1,7 +1,7 @@
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-from needle_valve_instrument.domain.settings import FlowChannel, has_encoder, has_valve
-from needle_valve_instrument.ui.formatting import decimal, flow_text
+from needle_valve_instrument.domain.settings import FlowChannel, has_encoder, has_home_switch, has_valve
+from needle_valve_instrument.ui.formatting import decimal, flow_text, opening_text
 from needle_valve_instrument.ui.widgets import MetricCard
 
 EMPTY = "—"
@@ -20,10 +20,11 @@ class MetricsStrip(QWidget):
         self.difference = MetricCard("Diferencia")
         self.beam = MetricCard("Receptor")
         self.threshold = MetricCard("Umbral")
-        self.position = MetricCard("Posición")
+        self.position = MetricCard("Apertura")
         self.motor = MetricCard("Motor")
         self.encoder = MetricCard("Encoder")
         self.lost = MetricCard("Desfase")
+        self.home_switch = MetricCard("Final de carrera")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
@@ -37,6 +38,7 @@ class MetricsStrip(QWidget):
             self.motor,
             self.encoder,
             self.lost,
+            self.home_switch,
         )
         for card in self.cards:
             layout.addWidget(card, 1)
@@ -55,6 +57,8 @@ class MetricsStrip(QWidget):
         encoder = has_encoder(settings)
         self.encoder.setVisible(encoder)
         self.lost.setVisible(encoder)
+        self.home_switch.setVisible(has_home_switch(settings))
+        self.home_switch.show_value(EMPTY)
         hidden = sum(1 for card in self.cards if card.isHidden())
         self.layout().setStretch(len(self.cards), hidden)
 
@@ -70,7 +74,16 @@ class MetricsStrip(QWidget):
         self.difference.show_value(_optional(readings.difference_percent, 1), "%")
         self.beam.show_value(str(update.sample.beam), f"A{settings.pins.beam_channel}")
         self.threshold.show_value(str(update.sample.threshold), f"A{settings.pins.threshold_channel}")
-        self.position.show_value(decimal(self.controller.session.valve_position, 1), f"de {settings.valve.positions}")
+        self.position.show_value(
+            opening_text(self.controller.session.valve_position, settings.valve, update.sample.homing)
+        )
         self.motor.show_value(_optional(readings.motor_turns), "vueltas")
         self.encoder.show_value(_optional(readings.encoder_turns), "vueltas")
         self.lost.show_value(_optional(readings.lost_turns), "vueltas")
+        self._show_switch(update.sample)
+
+    def _show_switch(self, sample):
+        if sample.switch_pressed is None:
+            return
+        value = "Cerrado" if sample.switch_pressed else "Abierto"
+        self.home_switch.show_value(value)

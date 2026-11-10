@@ -208,9 +208,7 @@ class RunsPanel(Card):
     def export_to(self, path, delimiter=";"):
         columns = [column for column in range(self.table.columnCount()) if not self.table.isColumnHidden(column)]
         headers = [self.table.horizontalHeaderItem(column).text() for column in columns]
-        rows = [
-            [self.table.item(row, column).text() for column in columns] for row in range(self.table.rowCount())
-        ]
+        rows = [[self.table.item(row, column).text() for column in columns] for row in range(self.table.rowCount())]
         self.controller.export_table(path, headers, rows, delimiter)
 
     def _discard_selected(self):

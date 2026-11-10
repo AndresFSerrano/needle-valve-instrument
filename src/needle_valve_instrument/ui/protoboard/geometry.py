@@ -70,6 +70,8 @@ ENCODER_PINS = {
     "B": QPointF(830.0, 831.0),
     "D0": QPointF(830.0, 815.0),
 }
+HOME_SWITCH_RECT = QRectF(356.0, 436.0, 150.0, 48.0)
+HOME_SWITCH_PINS = {"C": QPointF(388.0, 506.0), "NO": QPointF(432.0, 506.0), "NC": QPointF(476.0, 506.0)}
 DRIVER_PINS = {ActuatorKind.STEP_DIR: STEP_DIR_PINS, ActuatorKind.FOUR_PHASE: FOUR_PHASE_PINS}
 
 
@@ -90,6 +92,8 @@ def driver_pin_point(name, actuator):
 def arduino_point(name):
     if name in ("5V", "GND"):
         return QPointF(POWER_X[name], POWER_HEADER_Y)
+    if name == "GND_DIGITAL":
+        return QPointF(DIGITAL_EXTRA_X["GND"], DIGITAL_HEADER_Y)
     if name.startswith("A"):
         return QPointF(ANALOG_X.get(int(name[1:]), ANALOG_X[5]), POWER_HEADER_Y)
     return QPointF(DIGITAL_X.get(int(name), DIGITAL_X[13]), DIGITAL_HEADER_Y)
@@ -118,6 +122,8 @@ def _device_point(terminal, actuator):
         return MOTOR_INPUT
     if terminal.device is Device.ENCODER:
         return ENCODER_PINS[terminal.name]
+    if terminal.device is Device.HOME_SWITCH:
+        return HOME_SWITCH_PINS[terminal.name]
     if terminal.name == DRIVER_OUTPUTS:
         return DRIVER_OUTPUT
     return driver_pin_point(terminal.name, actuator)

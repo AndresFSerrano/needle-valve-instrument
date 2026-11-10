@@ -20,6 +20,7 @@ BEAM_LANE = (463.0, 735.0, 790.0)
 REFERENCE_LANE_Y = 470.0
 PADDLE_LANE_Y = 477.0
 ENCODER_SIGNAL_LANES = {"A": (484.0, 769.0), "B": (491.0, 762.0), "D0": (484.0, 769.0)}
+HOME_SWITCH_LANE_Y = 522.0
 MOTOR_LANES_Y = (528.0, 521.0, 514.0, 507.0)
 POWER_BOTTOM_Y = 806.0
 GROUND_BOTTOM_Y = 790.0
@@ -45,6 +46,8 @@ def wire_route(wire, actuator):
         return _route_flow_to_arduino(wire, start, end)
     if _is_device(wire.end, Device.ENCODER):
         return _route_to_encoder(wire, start, end)
+    if _is_device(wire.end, Device.HOME_SWITCH):
+        return _route_to_home_switch(start, end)
     if _is_device(wire.end, Device.ARDUINO):
         return _route_to_arduino(wire, start, end)
     if _is_device(wire.end, Device.LED):
@@ -62,6 +65,12 @@ def wire_route(wire, actuator):
     if _is_device(wire.end, Device.DRIVER):
         return _route_board_to_driver(wire, start, end)
     return [start, end]
+
+
+def _route_to_home_switch(start, end):
+    if start.x() == end.x():
+        return [start, end]
+    return [start, QPointF(start.x(), HOME_SWITCH_LANE_Y), QPointF(end.x(), HOME_SWITCH_LANE_Y), end]
 
 
 def _route_to_encoder(wire, start, end):
