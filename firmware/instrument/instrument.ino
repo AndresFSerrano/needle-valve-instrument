@@ -4,8 +4,9 @@
 
 const unsigned long REPORT_INTERVAL_MS = 100;
 const unsigned long MIN_BLOCKED_US = 300;
+const unsigned long ENCODER_GRACE_MS = 200;
 const byte LINE_CAPACITY = 72;
-const char HELLO_LINE[] = "HELLO needle-valve-instrument 5";
+const char HELLO_LINE[] = "HELLO needle-valve-instrument 6";
 
 volatile unsigned long paddlePulses = 0;
 volatile unsigned long referencePulses = 0;
@@ -43,6 +44,7 @@ int encoderKind = 0;
 char line[LINE_CAPACITY];
 byte lineLength = 0;
 unsigned long lastReportMs = 0;
+unsigned long lastMovingMs = 0;
 
 void onPaddleChange() {
   unsigned long now = micros();
@@ -275,6 +277,14 @@ void report(unsigned long now) {
   Serial.println(homing);
 }
 
+int encoderDirection() {
+  unsigned long now = millis();
+  if (valve->state() == ACTUATOR_MOVING) {
+    lastMovingMs = now;
+  }
+  return now - lastMovingMs < ENCODER_GRACE_MS ? valve->direction() : 0;
+}
+
 void setup() {
   Serial.begin(115200);
   Serial.println(HELLO_LINE);
@@ -283,7 +293,7 @@ void setup() {
 void loop() {
   readCommands();
   valve->update();
-  encoder->update(valve->direction());
+  encoder->update(encoderDirection());
   watchHomeSwitch();
   unsigned long now = millis();
   if (configured && now - lastReportMs >= REPORT_INTERVAL_MS) {
