@@ -4,16 +4,23 @@ import serial
 
 from needle_valve_instrument.application.ports import InstrumentLink, LinkState
 from needle_valve_instrument.domain.exceptions import LinkError
-from needle_valve_instrument.domain.sample import Sample
-from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind, has_valve
-from needle_valve_instrument.domain.valve import position_to_steps, steps_to_position
+from needle_valve_instrument.domain.sample import HomingState, Sample
+from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind, has_encoder, has_home_switch, has_valve
+from needle_valve_instrument.domain.valve import (
+    closing_direction,
+    homing_steps,
+    position_to_steps,
+    stall_steps,
+    steps_to_position,
+)
 
 ACTUATOR_CODES = {ActuatorKind.NONE: 0, ActuatorKind.STEP_DIR: 1, ActuatorKind.FOUR_PHASE: 2}
 ENCODER_CODES = {EncoderKind.NONE: 0, EncoderKind.QUADRATURE: 1, EncoderKind.SINGLE_CHANNEL: 2}
 HELLO_PREFIX = "HELLO needle-valve-instrument"
 READY_LINE = "READY"
 SAMPLE_PREFIX = "S "
-SAMPLE_FIELDS = 8
+SAMPLE_FIELDS = 10
+SWITCH_PRESSED = 2
 STATE_WITHOUT_VALVE = 0
 STATE_MOVING = 2
 HANDSHAKE_RETRY_S = 2.5
@@ -35,6 +42,9 @@ def configuration_line(settings):
         ENCODER_CODES[encoder.kind],
         encoder.pin_a,
         encoder.pin_b,
+        1 if has_home_switch(settings) else 0,
+        settings.home_switch.pin,
+        closing_direction(settings.valve),
     ]
     return "CFG " + " ".join(str(value) for value in values)
 
@@ -46,14 +56,29 @@ def parse_sample_line(line, settings):
     if len(fields) != SAMPLE_FIELDS:
         return None
     try:
-        t_ms, beam, threshold, paddle, reference, steps, state, counts = (int(field) for field in fields)
+        values = [int(field) for field in fields]
+        t_ms, beam, threshold, paddle, reference, steps, state, counts, switch, homing = values
+        homing_state = HomingState(homing)
     except ValueError:
         return None
     encoder_counts = None if settings.encoder.kind is EncoderKind.NONE else counts
     if state == STATE_WITHOUT_VALVE:
         return Sample(t_ms, beam, threshold, paddle, reference, encoder_counts=encoder_counts)
     position = steps_to_position(steps, settings.valve)
-    return Sample(t_ms, beam, threshold, paddle, reference, position, state == STATE_MOVING, steps, encoder_counts)
+    pressed = switch == SWITCH_PRESSED if has_home_switch(settings) else None
+    return Sample(
+        t_ms,
+        beam,
+        threshold,
+        paddle,
+        reference,
+        position,
+        state == STATE_MOVING,
+        steps,
+        encoder_counts,
+        pressed,
+        homing_state,
+    )
 
 
 class SerialInstrumentLink(InstrumentLink):
@@ -123,6 +148,10 @@ class SerialInstrumentLink(InstrumentLink):
 
     def zero_valve(self):
         self._send("ZER")
+
+    def home_valve(self):
+        stall = stall_steps(self.settings) if has_encoder(self.settings) else 0
+        self._send(f"HOM {homing_steps(self.settings.valve)} {stall}")
 
     def _read_lines(self):
         waiting = self.connection.in_waiting

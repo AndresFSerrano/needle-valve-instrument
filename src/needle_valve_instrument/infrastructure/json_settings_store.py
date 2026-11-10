@@ -13,11 +13,14 @@ from needle_valve_instrument.domain.settings import (
     CalibrationRun,
     CalibrationSettings,
     ChannelCalibration,
+    ControlMethod,
+    ControlSettings,
     EncoderKind,
     EncoderSettings,
     FlowChannel,
     Fluid,
     FluidCalibrations,
+    HomeSwitchSettings,
     InstrumentSettings,
     MeasurementSettings,
     MotorSettings,
@@ -179,6 +182,13 @@ def _measurement(data):
     return MeasurementSettings(**values)
 
 
+def _control(data):
+    values = _known(ControlSettings, data)
+    if "method" in values:
+        values["method"] = _member(ControlMethod, values["method"], ControlSettings().method)
+    return ControlSettings(**values)
+
+
 def _units(data):
     defaults = UnitSettings()
     return UnitSettings(
@@ -193,7 +203,9 @@ def settings_from_dict(data):
         pins=PinSettings(**_known(PinSettings, data.get("pins", {}))),
         valve=_valve(data.get("valve", {})),
         encoder=_encoder(data.get("encoder", {})),
+        home_switch=HomeSwitchSettings(**_known(HomeSwitchSettings, data.get("home_switch", {}))),
         measurement=_measurement(data.get("measurement", {})),
+        control=_control(data.get("control", {})),
         calibrations=_calibrations(data),
         storage=StorageSettings(**_known(StorageSettings, data.get("storage", {}))),
         units=_units(data.get("units", {})),

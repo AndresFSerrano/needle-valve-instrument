@@ -1,16 +1,20 @@
 import random
 import time
+from collections import deque
 
 from needle_valve_instrument.application.ports import InstrumentLink, LinkState
-from needle_valve_instrument.domain.sample import Sample
-from needle_valve_instrument.domain.settings import EncoderKind, has_valve
-from needle_valve_instrument.domain.valve import position_to_steps, steps_per_position, turns_at
+from needle_valve_instrument.domain.sample import HomingState, Sample
+from needle_valve_instrument.domain.settings import EncoderKind, has_home_switch, has_valve
+from needle_valve_instrument.domain.valve import HOMING_MARGIN, position_to_steps, steps_per_position, turns_at
 
 TICK_MS = 100
 MAXIMUM_FLOW_ML_S = 25.0
 PADDLE_PULSES_PER_ML = 2.3
 REFERENCE_PULSES_PER_ML = 5.5
 POSITIONS_PER_SECOND = 1.5
+FLOW_TIME_CONSTANT_S = 2.0
+FLOW_DEAD_TIME_S = 0.5
+NO_FLOW_ML_S = 0.01
 BEAM_FREE = 760
 BEAM_BLOCKED = 140
 THRESHOLD = 450
@@ -28,6 +32,9 @@ class SimulatedInstrumentLink(InstrumentLink):
         self.position = 0.0
         self.target = 0.0
         self.step_interval_us = 0
+        self.homing = HomingState.IDLE
+        self.delayed_flows = deque()
+        self.lagged_flow = 0.0
         self._state = LinkState.DISCONNECTED
 
     @property
@@ -44,6 +51,8 @@ class SimulatedInstrumentLink(InstrumentLink):
         self.next_t_ms = 0
         self.position = settings.valve.positions / 2
         self.target = self.position
+        self.homing = HomingState.IDLE
+        self._settle_flow()
         self._state = LinkState.READY
 
     def close(self):
@@ -64,23 +73,51 @@ class SimulatedInstrumentLink(InstrumentLink):
         self.reference = 0.0
 
     def move_valve(self, position):
+        self._cancel_homing()
         self.target = position
 
     def jog_motor(self, steps):
+        self._cancel_homing()
         self.target = self.target + steps / steps_per_position(self.settings.valve)
 
     def set_step_interval(self, interval_us):
         self.step_interval_us = interval_us
 
     def stop_valve(self):
+        self._cancel_homing()
         self.target = self.position
 
     def zero_valve(self):
+        self._cancel_homing()
         self.position = 0.0
         self.target = 0.0
 
+    def home_valve(self):
+        if self._switch_pressed():
+            self._finish_homing()
+            return
+        self.target = -HOMING_MARGIN * self.settings.valve.positions
+        self.homing = HomingState.SEARCHING
+
+    def _cancel_homing(self):
+        if self.homing is HomingState.SEARCHING:
+            self.homing = HomingState.IDLE
+
+    def _finish_homing(self):
+        self.position = 0.0
+        self.target = 0.0
+        self.homing = HomingState.FOUND
+
+    def _switch_pressed(self):
+        return self.position <= 0
+
+    def _watch_switch(self):
+        if self.homing is HomingState.SEARCHING and self._switch_pressed():
+            self._finish_homing()
+
     def _tick(self, t_ms):
         self._advance_valve()
+        self._watch_switch()
         flow = self._flow()
         previous_paddle = int(self.paddle)
         self.paddle += flow * PADDLE_PULSES_PER_ML * TICK_MS / 1000
@@ -100,6 +137,8 @@ class SimulatedInstrumentLink(InstrumentLink):
             self.position != self.target,
             position_to_steps(self.position, self.settings.valve),
             self._encoder_counts(),
+            self._switch_pressed() if has_home_switch(self.settings) else None,
+            self.homing,
         )
 
     def _encoder_counts(self):
@@ -117,6 +156,19 @@ class SimulatedInstrumentLink(InstrumentLink):
         else:
             self.position += step if distance > 0 else -step
 
+    def _valve_flow(self):
+        opening = max(0.0, self.position / self.settings.valve.positions)
+        return MAXIMUM_FLOW_ML_S * opening**1.5
+
+    def _settle_flow(self):
+        delay_ticks = round(FLOW_DEAD_TIME_S * 1000 / TICK_MS)
+        self.delayed_flows = deque([self._valve_flow()] * delay_ticks, maxlen=delay_ticks)
+        self.lagged_flow = self._valve_flow()
+
     def _flow(self):
-        opening = self.position / self.settings.valve.positions
-        return MAXIMUM_FLOW_ML_S * opening**1.5 * self.random.uniform(0.97, 1.03)
+        delayed = self.delayed_flows[0] if self.delayed_flows else self._valve_flow()
+        self.delayed_flows.append(self._valve_flow())
+        self.lagged_flow += (delayed - self.lagged_flow) * TICK_MS / 1000 / FLOW_TIME_CONSTANT_S
+        if self.lagged_flow < NO_FLOW_ML_S:
+            return 0.0
+        return self.lagged_flow * self.random.uniform(0.97, 1.03)
