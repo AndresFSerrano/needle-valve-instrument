@@ -31,6 +31,11 @@ def save_calibration(store, settings, channel, fit, runs=()):
     return save_settings(store, replace(settings, calibrations=updated))
 
 
+def save_control_gains(store, settings, gains):
+    control = replace(settings.control, kp=gains.kp, ti_s=gains.ti_s, td_s=gains.td_s)
+    return save_settings(store, replace(settings, control=control))
+
+
 def change_fluid(store, settings, fluid):
     return save_settings(store, replace(settings, measurement=replace(settings.measurement, fluid=fluid)))
 

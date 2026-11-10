@@ -65,6 +65,10 @@ class InstrumentLink(ABC):
     def zero_valve(self):
         raise NotImplementedError
 
+    @abstractmethod
+    def home_valve(self):
+        raise NotImplementedError
+
 
 class LinkProvider(ABC):
     @abstractmethod
