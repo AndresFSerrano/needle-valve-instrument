@@ -61,6 +61,24 @@ def steps_to_position(steps, valve):
     return -position if valve.motor.inverted else position
 
 
+HOMING_MARGIN = 1.2
+
+
+def homing_steps(valve):
+    return round(HOMING_MARGIN * valve.positions * steps_per_position(valve))
+
+
+STALL_COUNTS = 3
+
+
+def stall_steps(settings):
+    return round(STALL_COUNTS * steps_per_turn(settings.valve) / settings.encoder.counts_per_turn)
+
+
+def closing_direction(valve):
+    return 1 if valve.motor.inverted else -1
+
+
 def sweep_positions(valve):
     return (*range(1, valve.positions + 1), 0)
 

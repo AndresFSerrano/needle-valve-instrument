@@ -1,6 +1,14 @@
 from dataclasses import dataclass
+from enum import Enum
 
 from needle_valve_instrument.domain.settings import FlowChannel
+
+
+class HomingState(Enum):
+    IDLE = 0
+    SEARCHING = 1
+    FOUND = 2
+    FAILED = 3
 
 
 @dataclass(frozen=True)
@@ -14,6 +22,8 @@ class Sample:
     valve_moving: bool = False
     motor_steps: int | None = None
     encoder_counts: int | None = None
+    switch_pressed: bool | None = None
+    homing: HomingState = HomingState.IDLE
 
     def pulses(self, channel):
         return self.paddle_pulses if channel is FlowChannel.PADDLE else self.reference_pulses

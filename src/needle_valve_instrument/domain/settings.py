@@ -34,6 +34,11 @@ class EncoderKind(Enum):
     QUADRATURE = "quadrature"
 
 
+class ControlMethod(Enum):
+    SEARCH = "search"
+    PID = "pid"
+
+
 class SettingsIssue(Enum):
     DUPLICATED_PULSE_PINS = "Las paletas y el YF-S401 no pueden usar el mismo pin"
     PADDLE_PIN_WITHOUT_INTERRUPT = "El pin de las paletas no admite interrupciones en esta placa"
@@ -48,6 +53,11 @@ class SettingsIssue(Enum):
     INVALID_STEP_INTERVAL = "El intervalo entre pasos debe ser mayor que cero"
     ENCODER_PINS_REPEATED = "Los pines del encoder no pueden repetirse ni coincidir con otros"
     INVALID_ENCODER_COUNTS = "Las cuentas por vuelta del encoder deben ser mayores que cero"
+    HOME_SWITCH_PIN_REPEATED = "El pin del final de carrera no puede coincidir con otro"
+    HOME_SWITCH_PIN_OUT_OF_RANGE = "La placa no tiene el pin del final de carrera"
+    INVALID_CONTROL_PERIOD = "El periodo del control debe ser mayor que cero"
+    NEGATIVE_CONTROL_GAINS = "Kp, Ti y Td no pueden ser negativos"
+    INVALID_TUNING_STEP = "El escalón de sintonía debe estar entre 0 y 100 %"
 
 
 @dataclass(frozen=True)
@@ -117,6 +127,12 @@ class EncoderSettings:
 
 
 @dataclass(frozen=True)
+class HomeSwitchSettings:
+    connected: bool = False
+    pin: int = 12
+
+
+@dataclass(frozen=True)
 class MeasurementSettings:
     run_channel: FlowChannel = FlowChannel.REFERENCE
     run_quiet_ms: int = 2000
@@ -124,6 +140,16 @@ class MeasurementSettings:
     rate_window_ms: int = 1000
     volume_resolution_ml: float = 2.0
     fluid: Fluid = Fluid.LIQUID
+
+
+@dataclass(frozen=True)
+class ControlSettings:
+    method: ControlMethod = ControlMethod.SEARCH
+    kp: float = 2.0
+    ti_s: float = 4.0
+    td_s: float = 0.0
+    period_s: float = 2.0
+    tuning_step_percent: float = 20.0
 
 
 @dataclass(frozen=True)
@@ -190,7 +216,9 @@ class InstrumentSettings:
     pins: PinSettings = field(default_factory=PinSettings)
     valve: ValveSettings = field(default_factory=ValveSettings)
     encoder: EncoderSettings = field(default_factory=EncoderSettings)
+    home_switch: HomeSwitchSettings = field(default_factory=HomeSwitchSettings)
     measurement: MeasurementSettings = field(default_factory=MeasurementSettings)
+    control: ControlSettings = field(default_factory=ControlSettings)
     calibrations: FluidCalibrations = field(default_factory=FluidCalibrations)
     storage: StorageSettings = field(default_factory=StorageSettings)
     units: UnitSettings = field(default_factory=UnitSettings)
@@ -214,6 +242,14 @@ def has_encoder(settings):
     return has_valve(settings) and settings.encoder.kind is not EncoderKind.NONE
 
 
+def has_home_switch(settings):
+    return has_valve(settings) and settings.home_switch.connected
+
+
+def can_find_zero(settings):
+    return has_home_switch(settings) or has_encoder(settings)
+
+
 def pulse_pins(settings):
     pins = settings.pins
     return {pins.paddle, pins.reference} if pins.paddle_connected else {pins.reference}
@@ -226,6 +262,20 @@ def validate_settings(settings):
         issues.extend(_valve_issues(settings, profile))
     if has_encoder(settings):
         issues.extend(_encoder_issues(settings))
+    if has_home_switch(settings):
+        issues.extend(_home_switch_issues(settings, profile))
+    issues.extend(_control_issues(settings.control))
+    return issues
+
+
+def _control_issues(control):
+    issues = []
+    if control.period_s <= 0:
+        issues.append(SettingsIssue.INVALID_CONTROL_PERIOD)
+    if min(control.kp, control.ti_s or 0, control.td_s) < 0:
+        issues.append(SettingsIssue.NEGATIVE_CONTROL_GAINS)
+    if not 0 < control.tuning_step_percent <= 100:
+        issues.append(SettingsIssue.INVALID_TUNING_STEP)
     return issues
 
 
@@ -265,6 +315,19 @@ def _encoder_issues(settings):
         issues.append(SettingsIssue.ENCODER_PINS_REPEATED)
     if encoder.counts_per_turn <= 0:
         issues.append(SettingsIssue.INVALID_ENCODER_COUNTS)
+    return issues
+
+
+def _home_switch_issues(settings, profile):
+    issues = []
+    pin = settings.home_switch.pin
+    occupied = {*pulse_pins(settings), *active_motor_pins(settings.valve)}
+    if has_encoder(settings):
+        occupied.update(encoder_pins(settings.encoder))
+    if pin in occupied:
+        issues.append(SettingsIssue.HOME_SWITCH_PIN_REPEATED)
+    if pin not in profile.digital_pins:
+        issues.append(SettingsIssue.HOME_SWITCH_PIN_OUT_OF_RANGE)
     return issues
 
 

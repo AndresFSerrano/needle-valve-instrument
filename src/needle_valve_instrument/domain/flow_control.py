@@ -13,9 +13,12 @@ class ControlMode(Enum):
     AUTOMATIC = "automatic"
 
 
+def flow_resolution(calibration, measurement):
+    return 1000 / (measurement.rate_window_ms * calibration.pulses_per_ml)
+
+
 def flow_tolerance(setpoint_ml_s, calibration, measurement):
-    resolution = 1000 / (measurement.rate_window_ms * calibration.pulses_per_ml)
-    return max(TOLERANCE_FRACTION * setpoint_ml_s, resolution)
+    return max(TOLERANCE_FRACTION * setpoint_ml_s, flow_resolution(calibration, measurement))
 
 
 class ValveSearch:

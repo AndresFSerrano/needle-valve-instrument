@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from enum import Enum
 
-from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind, has_encoder, has_valve
+from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind, has_encoder, has_home_switch, has_valve
 
 
 class Device(Enum):
@@ -13,6 +13,7 @@ class Device(Enum):
     MOTOR_SUPPLY = "motor_supply"
     MOTOR = "motor"
     ENCODER = "encoder"
+    HOME_SWITCH = "home_switch"
 
 
 class WireRole(Enum):
@@ -27,6 +28,7 @@ class WireRole(Enum):
     REFERENCE = "reference"
     MOTOR = "motor"
     ENCODER = "encoder"
+    HOME_SWITCH = "home_switch"
 
 
 class ComponentKind(Enum):
@@ -89,6 +91,7 @@ class WiringPlan:
     encoder: EncoderKind = EncoderKind.NONE
     paddle: bool = True
     breadboard: bool = True
+    home_switch: bool = False
 
 
 def arduino_pin(pin):
@@ -101,6 +104,7 @@ def arduino_analog(channel):
 
 ARDUINO_5V = DeviceTerminal(Device.ARDUINO, "5V", "5V del Arduino")
 ARDUINO_GND = DeviceTerminal(Device.ARDUINO, "GND", "GND del Arduino")
+ARDUINO_DIGITAL_GND = DeviceTerminal(Device.ARDUINO, "GND_DIGITAL", "GND junto al pin 13")
 RECEIVER_LONG = DeviceTerminal(Device.RECEIVER, "larga", "pata larga del receptor IR")
 RECEIVER_SHORT = DeviceTerminal(Device.RECEIVER, "corta", "pata corta del receptor IR")
 LED_LONG = DeviceTerminal(Device.LED, "larga", "pata larga del LED IR")
@@ -113,8 +117,16 @@ COMPONENTS = (
     Component(
         ComponentKind.COMPARATOR,
         "LM358",
-        (Hole("e", 20), Hole("e", 21), Hole("e", 22), Hole("e", 23), Hole("f", 23), Hole("f", 22), Hole("f", 21),
-         Hole("f", 20)),
+        (
+            Hole("e", 20),
+            Hole("e", 21),
+            Hole("e", 22),
+            Hole("e", 23),
+            Hole("f", 23),
+            Hole("f", 22),
+            Hole("f", 21),
+            Hole("f", 20),
+        ),
     ),
     Component(ComponentKind.TRIMMER, "Trimmer 20 kΩ", (Hole("e", 12), Hole("e", 13), Hole("e", 14))),
     Component(ComponentKind.RESISTOR_10K, "10 kΩ", (Hole("b", 22), Rail("bottom", "-", 22))),
@@ -228,6 +240,17 @@ def _encoder_wires(encoder):
     )
 
 
+HOME_SWITCH_COMMON = DeviceTerminal(Device.HOME_SWITCH, "C", "pata C del final de carrera")
+HOME_SWITCH_OPEN = DeviceTerminal(Device.HOME_SWITCH, "NO", "pata NO del final de carrera")
+
+
+def _home_switch_wires(home_switch):
+    return (
+        (ARDUINO_DIGITAL_GND, HOME_SWITCH_COMMON, WireRole.GROUND),
+        (arduino_pin(home_switch.pin), HOME_SWITCH_OPEN, WireRole.HOME_SWITCH),
+    )
+
+
 def _motor_wires(valve):
     if valve.actuator is ActuatorKind.STEP_DIR:
         return _step_dir_wires(valve.motor)
@@ -238,6 +261,7 @@ def wiring_plan(settings):
     paddle = settings.pins.paddle_connected
     valve = has_valve(settings)
     encoder = has_encoder(settings)
+    home_switch = has_home_switch(settings)
     breadboard = paddle or valve
     entries = (
         *(_rail_wires(paddle) if breadboard else ()),
@@ -245,6 +269,7 @@ def wiring_plan(settings):
         *_flow_wires(settings.pins, breadboard),
         *(_motor_wires(settings.valve) if valve else ()),
         *(_encoder_wires(settings.encoder) if encoder else ()),
+        *(_home_switch_wires(settings.home_switch) if home_switch else ()),
     )
     wires = tuple(Wire(number, start, end, role) for number, (start, end, role) in enumerate(entries, start=1))
     return WiringPlan(
@@ -254,4 +279,5 @@ def wiring_plan(settings):
         settings.encoder.kind if encoder else EncoderKind.NONE,
         paddle,
         breadboard,
+        home_switch,
     )
