@@ -14,8 +14,9 @@ Instrumento que abre una válvula de aguja con un motor de paso y mide el caudal
 
 | Parte | Elemento | Función |
 |---|---|---|
-| Variable de acción | Motor de paso de 2048 pasos por vuelta, driver de 4 fases | Mueve la válvula en un recorrido de 2,5 vueltas |
-| Posición | Encoder de un canal: sensor óptico de ranura y engranaje en el eje del motor | Compara el giro real con los pasos ordenados |
+| Variable de acción | Motor de paso 28BYJ-48 de 2048 pasos por vuelta, driver ULN2003 | Mueve la válvula en un recorrido de 2,5 vueltas |
+| Posición | Encoder de un canal: sensor de herradura H2010 y disco ranurado o engranaje en el eje del motor | Compara el giro real con los pasos ordenados y encuentra el cero |
+| Cero, opcional | Final de carrera | Marca la válvula cerrada |
 | Sensor construido | Rotor de paletas, LED y receptor infrarrojos, comparador LM358 | Cuenta el paso de cada paleta por el haz |
 | Sensor de referencia | YF-S401 | Cuenta pulsos proporcionales al caudal |
 | Referencia de volumen | Probeta de 250 mL y jeringa de 60 mL | Calibra los sensores con líquido y con gas |
@@ -41,9 +42,13 @@ El volumen de una corrida se obtiene invirtiendo el modelo. Cada fluido, líquid
 
 ![Comparación entre sensores y error frente a la probeta](docs/formulas/comparacion.png)
 
-La posición *p* de la válvula equivale a *n* vueltas y *s* pasos:
+El recorrido de *n*max vueltas se divide en *p*max posiciones. La posición *p* equivale a la apertura *u*, en porcentaje, a *n* vueltas y a *s* pasos:
 
-![n = n máximo sobre p máximo por p; s = n por pasos por vuelta](docs/formulas/valvula.png)
+![u = 100 p sobre p máximo; n = n máximo sobre p máximo por p; s = n por pasos por vuelta](docs/formulas/valvula.png)
+
+El cero es la posición con la aguja en el asiento, y la aplicación lo busca al conectar con la placa. El motor cierra la válvula hasta que da *s*cero pasos sin que el encoder, de *c* cuentas por vuelta, cuente ninguna, porque la aguja tocó el asiento y el eje dejó de girar. Si está marcado el final de carrera, cierra hasta que el interruptor se cierra. Si da *s*max pasos sin encontrar el cero, vuelve a donde empezó sin fijarlo:
+
+![pasos sin cuentas = 3 pasos por vuelta sobre c; pasos máximos = 1,2 n máximo por pasos por vuelta](docs/formulas/cero.png)
 
 En modo automático la aplicación lleva el caudal *Q* al caudal deseado *Q\** moviendo la válvula con pasos *Δp*. El primer paso es un cuarto del recorrido. Cada vez que el caudal pasa al otro lado de *Q\** el paso se reduce a la mitad, y mientras sigue del mismo lado crece un 20 %. La válvula se detiene cuando el error queda dentro de la tolerancia *δQ*, que es el 5 % de *Q\** o la resolución del sensor en la ventana *τ* si esta es mayor, y vuelve a moverse cuando el error supera el doble de *δQ*. Entre una corrección y la siguiente espera el tiempo *T* de **Control** en Configuración, 2 s por defecto:
 
@@ -90,8 +95,8 @@ La aplicación funciona aunque falte alguna parte del montaje y tiene tres pesta
 1. **Conectar** detecta la placa. Si aún no tiene el programa, **Cargar programa** lo instala.
 2. En Configuración, **Partes conectadas** marca lo que está montado, y lo demás desaparece de la pantalla y del esquema. Con solo el YF-S401, sus tres cables van directo al Arduino. **Unidades** fija el volumen (mL, L, cm³, m³, in³, ft³, gal o fl oz) y el tiempo (s, min o h), y el caudal se muestra en volumen por tiempo.
 3. **Líquido** o **Gas**, en el encabezado, elige el fluido de trabajo.
-4. **Modo** define quién mueve la válvula. En **Manual** la mueven los mandos de **Motor y válvula**. En **Automático** se elige el sensor y el caudal deseado, que solo cuenta al pulsar **Aplicar** o Enter. La aplicación mueve la válvula hasta alcanzarlo, necesita la calibración guardada de ese sensor y bloquea los mandos manuales. Con el método PID aparece además **Sintonizar**, y **Detener** cancela la sintonía.
-5. **Motor y válvula** mueve el motor por pasos, vueltas o posición. **Iniciar barrido** recorre todas las posiciones con una espera fija y regresa a cero.
+4. **Modo** define quién mueve la válvula. En **Manual** la mueven los mandos de **Motor y válvula**. En **Automático** se elige el sensor y el caudal deseado, que solo cuenta al pulsar **Aplicar** o Enter. La aplicación mueve la válvula hasta alcanzarlo, necesita la calibración guardada de ese sensor y oculta los mandos manuales salvo **Detener**. Con el método PID aparece además **Sintonizar**, y **Detener** cancela la sintonía.
+5. **Motor y válvula** muestra en grande la apertura real. La barra y la casilla fijan la apertura pedida, que se alcanza con **Ir**, y **Cerrar** y **Abrir** la mueven de a 1 %. Mientras se busca el cero, la apertura se muestra como «—». La velocidad del motor es **Tiempo entre pasos**, en Configuración.
 6. Cada paso de fluido aparece como una corrida. La corrida se cierra tras una pausa de más de 2 s o cuando la válvula empieza a moverse, y queda con su posición y su fluido. En la tabla se escribe el volumen, y la columna **Uso** la marca como **Calibración** o **Prueba**. **Exportar** guarda la tabla en CSV, con el separador elegido, o en Excel.
 7. En la pestaña Calibración se elige el modelo y se ven sus coeficientes y su R². Al pulsar un punto se marca su corrida en la tabla, y **Descartar** la quita del ajuste. **Guardar** fija el modelo con sus corridas, que se pueden revisar al abrir de nuevo la aplicación.
 8. La gráfica en vivo usa la hora del computador y marca el inicio y el fin de cada toma. **Detener gráfica** muestra todo lo medido, hasta unas cuatro horas, sin dejar de medir.
@@ -99,7 +104,7 @@ La aplicación funciona aunque falte alguna parte del montaje y tiene tres pesta
 
 La calibración y el montaje se guardan en `config/instrument.json`, que va en el repositorio, así que cada commit los lleva a los demás computadores. El puerto, la ruta de arduino-cli, el fluido y las unidades quedan en cada computador.
 
-El puerto `simulador` permite usar la aplicación sin hardware. Da un caudal continuo que sigue la apertura de la válvula con un retardo de 0,5 s y una constante de tiempo de 2 s, y la pantalla lo marca como **Simulado**.
+El puerto `simulador` permite usar la aplicación sin hardware. Da un caudal continuo que sigue la apertura de la válvula con un retardo de 0,5 s y una constante de tiempo de 2 s, no busca el cero, y la pantalla lo marca como **Simulado**.
 
 Cada toma genera tres archivos: `muestras_<fecha>.csv`, `corridas_<fecha>.csv`, con el fluido y el uso de cada corrida, y `configuracion_<fecha>.json`, con la configuración usada. Estos archivos guardan siempre mL y segundos. Los del simulador llevan además el prefijo `simulado_`.
 
@@ -116,7 +121,7 @@ Texto a 115200 baudios, una orden por línea.
 | `SPD <µs>` | Cambia el intervalo entre pasos |
 | `STP` | Detiene el motor |
 | `ZER` | Fija el cero del motor y del encoder |
-| `HOM <pasos>` | Cierra hasta que el final de carrera se cierre, como mucho `<pasos>`, y ahí fija el cero |
+| `HOM <pasos> <sin cuentas>` | Cierra como mucho `<pasos>` hasta que el final de carrera se cierre o el encoder no cuente en `<sin cuentas>` pasos, y ahí fija el cero |
 | `RST` | Pone en cero los contadores de pulsos |
 
 En `CFG`, `<motor>` es 0 sin motor, 1 para STEP/DIR y 2 para 4 fases. `<encoder>` es 0 sin encoder, 1 de cuadratura y 2 de un canal. El de un canal usa solo `<a>`, cuenta un flanco por diente y toma el sentido del motor. `<final>` es 1 si hay final de carrera, entre `<pin final>` y GND, y `<cierre>` es el signo de los pasos que cierran la válvula (−1, o 1 con el giro invertido).
@@ -142,6 +147,6 @@ Las pruebas se corren con `python -m pytest`.
 
 ## Estado
 
-Probado en Windows con un Arduino Uno y el YF-S401, y con el simulador. Con agua, el YF-S401 dio *k* = 4,87 ± 0,10 pulsos por mL con el modelo proporcional. Con aire empujado por jeringa, los pulsos siguen *N* = *k* (*V* − *V₀*), con *k* = 5,05 ± 0,19 pulsos por mL y *V₀* ≈ 14 mL. La pendiente coincide con la del agua, y *V₀* es el aire que pasa al arrancar y al terminar cada empujón sin mover la turbina, porque el roce del eje la mantiene quieta hasta que el caudal supera un mínimo.
+Probado con un Arduino Uno en Windows y Mac, y con el simulador. El motor y el encoder se probaron sin la válvula: el motor da una vuelta en 5 s con 2441 µs entre pasos, y el encoder sigue su giro con un disco de 20 ranuras. Con agua, el YF-S401 dio *k* = 4,87 ± 0,10 pulsos por mL con el modelo proporcional. Con aire empujado por jeringa, los pulsos siguen *N* = *k* (*V* − *V₀*), con *k* = 5,05 ± 0,19 pulsos por mL y *V₀* ≈ 14 mL. La pendiente coincide con la del agua, y *V₀* es el aire que pasa al arrancar y al terminar cada empujón sin mover la turbina, porque el roce del eje la mantiene quieta hasta que el caudal supera un mínimo.
 
-Falta validar con el motor, el encoder y el sensor de paletas reales, y probar en Linux y Mac.
+Falta montar el motor en la válvula para validar la búsqueda del cero y medir la curva de la válvula con agua, armar el sensor de paletas y probar en Linux.

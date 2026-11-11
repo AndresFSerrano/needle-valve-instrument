@@ -8,7 +8,7 @@ OUTPUT = Path(__file__).resolve().parent
 DPI = 150
 FONT_SIZE = 14
 LINE_HEIGHT_IN = 0.5
-LINE_HEIGHTS_IN = {"incertidumbre": 0.72, "calibracion": 0.62, "comparacion": 0.55, "control": 0.55, "pid": 0.62, "modelos": 0.5, "ajuste": 0.75}
+LINE_HEIGHTS_IN = {"incertidumbre": 0.72, "calibracion": 0.62, "comparacion": 0.55, "control": 0.55, "pid": 0.62, "modelos": 0.5, "ajuste": 0.75, "cero": 0.55}
 FIGURE_WIDTH_IN = 6.0
 STYLE = {"mathtext.fontset": "cm", "savefig.facecolor": "white"}
 EQUATIONS = {
@@ -27,8 +27,13 @@ EQUATIONS = {
         r"\varepsilon = 100\,\frac{N/k - V}{V}",
     ),
     "valvula": (
+        r"u = 100\,\frac{p}{p_{\mathrm{max}}}",
         r"n = \frac{n_{\mathrm{max}}}{p_{\mathrm{max}}}\,p",
         r"s = n\,s_{\mathrm{vuelta}}",
+    ),
+    "cero": (
+        r"s_{\mathrm{cero}} = \frac{3\,s_{\mathrm{vuelta}}}{c}",
+        r"s_{\mathrm{max}} = 1{,}2\,n_{\mathrm{max}}\,s_{\mathrm{vuelta}}",
     ),
     "modelos": (
         r"N = k\,V",
