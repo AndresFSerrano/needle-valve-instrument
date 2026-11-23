@@ -2,11 +2,11 @@
 #include "position_encoder.h"
 #include "valve_actuator.h"
 
-const unsigned long REPORT_INTERVAL_MS = 100;
+const unsigned long REPORT_INTERVAL_MS = 10;
 const unsigned long MIN_BLOCKED_US = 300;
 const unsigned long ENCODER_GRACE_MS = 200;
 const byte LINE_CAPACITY = 72;
-const char HELLO_LINE[] = "HELLO needle-valve-instrument 6";
+const char HELLO_LINE[] = "HELLO needle-valve-instrument 7";
 
 volatile unsigned long paddlePulses = 0;
 volatile unsigned long referencePulses = 0;

@@ -1,5 +1,6 @@
 import time
 from collections import deque
+from itertools import islice
 
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer
@@ -17,13 +18,23 @@ from needle_valve_instrument.ui.theme import (
     WARNING,
 )
 
-HISTORY = 4 * 3600 * 10
+SAMPLES_PER_S = 100
+HISTORY = 3600 * SAMPLES_PER_S
 LIVE_WINDOW_S = 60
+LIVE_POINTS = int(LIVE_WINDOW_S * SAMPLES_PER_S * 1.2)
 REDRAW_MS = 200
 TIME_LABEL = "Hora"
 TAKE_LABELS = {True: "Inicio de la toma", False: "Fin de la toma"}
 TAKE_COLORS = {True: ACCENT, False: DANGER}
 PAUSE_TEXTS = {False: "Detener gráfica", True: "Seguir midiendo"}
+
+
+def _newest(series, points):
+    if points >= len(series):
+        return list(series)
+    newest = list(islice(reversed(series), points))
+    newest.reverse()
+    return newest
 
 
 def _clock_plot(title):
@@ -168,14 +179,15 @@ class LiveCharts(QWidget):
 
     def _redraw(self):
         self.dirty = False
-        times = list(self.times)
-        self._drop_old_marks(times[0] if times else None)
+        self._drop_old_marks(self.times[0] if self.times else None)
+        points = len(self.times) if self.paused else LIVE_POINTS
+        times = _newest(self.times, points)
         if times and not self.paused:
             self.flow_plot.setXRange(times[-1] - LIVE_WINDOW_S, times[-1], padding=0)
-        self.reference_curve.setData(times, list(self.reference))
-        self.paddle_curve.setData(times, list(self.paddle))
-        self.beam_curve.setData(times, list(self.beam))
-        self.threshold_curve.setData(times, list(self.threshold))
+        self.reference_curve.setData(times, _newest(self.reference, points))
+        self.paddle_curve.setData(times, _newest(self.paddle, points))
+        self.beam_curve.setData(times, _newest(self.beam, points))
+        self.threshold_curve.setData(times, _newest(self.threshold, points))
 
     def _drop_old_marks(self, oldest):
         for line in list(self.take_marks):

@@ -126,7 +126,7 @@ Texto a 115200 baudios, una orden por línea.
 
 En `CFG`, `<motor>` es 0 sin motor, 1 para STEP/DIR y 2 para 4 fases. `<encoder>` es 0 sin encoder, 1 de cuadratura y 2 de un canal. El de un canal usa solo `<a>`, cuenta un flanco por diente y toma el sentido del motor. `<final>` es 1 si hay final de carrera, entre `<pin final>` y GND, y `<cierre>` es el signo de los pasos que cierran la válvula (−1, o 1 con el giro invertido).
 
-La placa responde cada 100 ms con `S <t_ms> <a0> <a1> <paletas> <yf> <pasos> <estado> <encoder> <final> <cero>`, donde `<final>` es el final de carrera (0 sin él, 1 abierto, 2 cerrado) y `<cero>` el estado de la búsqueda del cero. El motor avanza sin bloquear el programa, así que las lecturas siguen llegando mientras gira.
+La placa responde cada 10 ms con `S <t_ms> <a0> <a1> <paletas> <yf> <pasos> <estado> <encoder> <final> <cero>`, donde `<final>` es el final de carrera (0 sin él, 1 abierto, 2 cerrado) y `<cero>` el estado de la búsqueda del cero. El motor avanza sin bloquear el programa, así que las lecturas siguen llegando mientras gira.
 
 ## Estructura
 
