@@ -130,6 +130,7 @@ COMPONENTS = (
     ),
     Component(ComponentKind.TRIMMER, "Trimmer 20 kΩ", (Hole("e", 12), Hole("e", 13), Hole("e", 14))),
     Component(ComponentKind.RESISTOR_10K, "10 kΩ", (Hole("b", 22), Rail("bottom", "-", 22))),
+    Component(ComponentKind.RESISTOR_10K, "10 kΩ", (Hole("a", 22), Rail("bottom", "-", 21))),
     Component(ComponentKind.RESISTOR_220, "220 Ω", (Rail("top", "+", 28), Hole("j", 28))),
 )
 

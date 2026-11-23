@@ -1,3 +1,5 @@
+import math
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainterPath, QPen
 
@@ -182,20 +184,32 @@ def draw_trimmer(painter):
     _text(painter, label, "20 k", 11, "#ffffff", bold=True)
 
 
-def draw_resistor(painter, start, end, bands, label):
+def draw_resistor(painter, start, end, bands, label, length=32.0, body=0.5):
     painter.setPen(QPen(QColor("#9aa0a8"), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
     painter.drawLine(start, end)
-    center = (start + end) / 2
-    rect = QRectF(center.x() - 7.5, center.y() - 16, 15, 32)
+    center = start + (end - start) * body
+    delta = end - start
+    angle = math.degrees(math.atan2(delta.y(), delta.x())) - 90
+    painter.save()
+    painter.translate(center)
+    painter.rotate(angle)
+    rect = QRectF(-7.5, -length / 2, 15, length)
     painter.setPen(QPen(QColor("#a98a5a"), 0.8))
     painter.setBrush(_vertical_gradient(rect, "#efd9b0", "#dcc08e"))
     painter.drawRoundedRect(rect, 6, 6)
     painter.setPen(Qt.PenStyle.NoPen)
+    step = (length - 10) / len(bands)
     for index, color in enumerate(bands):
         painter.setBrush(QColor(color))
-        offset = rect.top() + 5 + index * 6 + (3 if index == len(bands) - 1 else 0)
+        offset = rect.top() + 5 + index * step * 0.85 + (step * 0.5 if index == len(bands) - 1 else 0)
         painter.drawRect(QRectF(rect.left() + 0.5, offset, rect.width() - 1, 3))
-    label_rect = QRectF(rect.left() - 48, center.y() - 9, 44, 18)
+    painter.restore()
+    if label:
+        draw_resistor_label(painter, QPointF(center.x() - 7.5, center.y()), label)
+
+
+def draw_resistor_label(painter, right_middle, label):
+    label_rect = QRectF(right_middle.x() - 60, right_middle.y() - 9, 56, 18)
     _text(painter, label_rect, label, 11, INK, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, True)
 
 
@@ -203,8 +217,11 @@ def draw_board_components(painter):
     draw_trimmer(painter)
     draw_comparator(painter)
     bottom_resistor = QPointF(column_x(22), ROW_Y["b"]), QPointF(column_x(22), RAIL_Y[("bottom", "-")])
+    parallel_resistor = QPointF(column_x(22), ROW_Y["a"]), QPointF(column_x(21), RAIL_Y[("bottom", "-")])
     top_resistor = QPointF(column_x(28), RAIL_Y[("top", "+")]), QPointF(column_x(28), ROW_Y["j"])
-    draw_resistor(painter, *bottom_resistor, BANDS_10K, "10 kΩ")
+    draw_resistor(painter, *bottom_resistor, BANDS_10K, "", 26.0, 0.32)
+    draw_resistor(painter, *parallel_resistor, BANDS_10K, "", 20.0, 0.62)
+    draw_resistor_label(painter, QPointF(column_x(20) - 10, ROW_Y["a"] + 14), "2 × 10 kΩ")
     draw_resistor(painter, *top_resistor, BANDS_220, "220 Ω")
 
 
