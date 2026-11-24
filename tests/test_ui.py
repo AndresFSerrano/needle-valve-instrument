@@ -13,7 +13,7 @@ from needle_valve_instrument.application.ports import FirmwareInstaller, PortCat
 from needle_valve_instrument.domain.calibration_model import CalibrationModel
 from needle_valve_instrument.domain.flow_control import ControlMode
 from needle_valve_instrument.domain.runs import FlowRun
-from needle_valve_instrument.domain.sample import Sample
+from needle_valve_instrument.domain.sample import HomingState, Sample
 from needle_valve_instrument.domain.settings import (
     SIMULATOR_PORT,
     ActuatorKind,
@@ -39,6 +39,7 @@ from needle_valve_instrument.domain.settings import (
 from needle_valve_instrument.domain.units import TimeUnit, UnitSettings, VolumeUnit
 from needle_valve_instrument.infrastructure.csv_session_recorder import CsvSessionRecorder
 from needle_valve_instrument.infrastructure.link_provider import DefaultLinkProvider
+from needle_valve_instrument.ui.formatting import opening_text, start_opening_text
 from needle_valve_instrument.ui.instrument_controller import InstrumentController
 from needle_valve_instrument.ui.main_window import MainWindow
 from needle_valve_instrument.ui.math_label import MathLabel, math_number
@@ -707,3 +708,14 @@ def test_wiring_panel_follows_the_simulated_bench_and_rests_when_disconnected(ap
     controller.shutdown()
     assert panel.view.bench is None
     assert not panel.view.grab().isNull()
+
+
+def test_opening_text_marks_failed_zero_search():
+    valve = ValveSettings()
+    assert opening_text(0.0, valve, HomingState.FAILED) == "Sin cero"
+    assert opening_text(0.0, valve, HomingState.SEARCHING) == "—"
+    assert opening_text(0.0, valve, HomingState.FOUND) == "0 %"
+
+
+def test_start_opening_text_shows_percent():
+    assert start_opening_text(1.6, ValveSettings()) == "Al iniciar: 16 %"

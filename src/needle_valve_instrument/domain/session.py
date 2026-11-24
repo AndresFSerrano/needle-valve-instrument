@@ -2,6 +2,7 @@ from dataclasses import dataclass, replace
 
 from needle_valve_instrument.domain.flow_rate import PulseRateEstimator, PulseRates
 from needle_valve_instrument.domain.runs import RunDetector
+from needle_valve_instrument.domain.zero_search import StartOpeningTracker
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,7 @@ class MeasurementSession:
         self.valve_position = 0.0
         self.next_run_number = 1
         self.latest = None
+        self.start_opening = StartOpeningTracker()
 
     def reconfigure(self, measurement):
         self.fluid = measurement.fluid
@@ -36,6 +38,7 @@ class MeasurementSession:
     def ingest(self, sample):
         if sample.valve_position is not None:
             self.valve_position = sample.valve_position
+        self.start_opening.update(sample)
         rates = self.estimator.update(sample)
         run = self.detector.update(sample)
         finished = None

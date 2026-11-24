@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 
 from needle_valve_instrument.domain.flow_control import ControlMode
 from needle_valve_instrument.domain.valve import opening_percent
-from needle_valve_instrument.ui.formatting import opening_text
+from needle_valve_instrument.ui.formatting import opening_text, start_opening_text
 from needle_valve_instrument.ui.widgets import Card, section_title
 
 SLIDER_STEPS = 1000
@@ -32,6 +32,10 @@ class MotorPanel(Card):
         self.position_value = QLabel("0 %")
         self.position_value.setObjectName("heroValue")
         layout.addWidget(self.position_value)
+        self.start_value = QLabel()
+        self.start_value.setObjectName("muted")
+        self.start_value.setVisible(False)
+        layout.addWidget(self.start_value)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(0, SLIDER_STEPS)
         self.slider.valueChanged.connect(self._slider_changed)
@@ -98,6 +102,7 @@ class MotorPanel(Card):
 
     def show_update(self, update):
         self._show_position(self.controller.session.valve_position, update.sample.homing)
+        self._show_start_opening(self.controller.session.start_opening.position)
         if self.following_valve and not update.sample.valve_moving:
             self.following_valve = False
             self._sync_setpoint_to_valve()
@@ -113,6 +118,11 @@ class MotorPanel(Card):
 
     def _show_position(self, position, homing=None):
         self.position_value.setText(opening_text(position, self.controller.settings.valve, homing))
+
+    def _show_start_opening(self, position):
+        self.start_value.setVisible(position is not None)
+        if position is not None:
+            self.start_value.setText(start_opening_text(position, self.controller.settings.valve))
 
     def _show_setpoint(self, percent):
         self.opening.blockSignals(True)

@@ -60,4 +60,10 @@ def flow_text(rate_hz, calibration, units):
 def opening_text(position, valve, homing=None):
     if homing is HomingState.SEARCHING:
         return "—"
+    if homing is HomingState.FAILED:
+        return "Sin cero"
     return f"{decimal(max(0.0, opening_percent(position, valve)), 0)} %"
+
+
+def start_opening_text(position, valve):
+    return f"Al iniciar: {decimal(opening_percent(position, valve), 0)} %"
