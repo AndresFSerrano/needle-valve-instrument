@@ -6,7 +6,7 @@ const unsigned long REPORT_INTERVAL_MS = 10;
 const unsigned long MIN_BLOCKED_US = 300;
 const unsigned long ENCODER_GRACE_MS = 200;
 const byte LINE_CAPACITY = 72;
-const char HELLO_LINE[] = "HELLO needle-valve-instrument 7";
+const char HELLO_LINE[] = "HELLO needle-valve-instrument 8";
 
 volatile unsigned long paddlePulses = 0;
 volatile unsigned long referencePulses = 0;
@@ -39,6 +39,7 @@ long homingStart = 0;
 long stallSteps = 0;
 long lastEncoderCount = 0;
 long stepsAtLastCount = 0;
+bool homingCounted = false;
 int encoderKind = 0;
 
 char line[LINE_CAPACITY];
@@ -128,6 +129,7 @@ void configureHomeSwitch(int kind, int pin, int closing) {
 
 void finishHoming() {
   valve->stop();
+  valve->setGentle(false);
   valve->setZero();
   encoder->reset();
   homing = HOMING_FOUND;
@@ -143,15 +145,18 @@ bool startHoming(long maxSteps, long stall) {
     return true;
   }
   stallSteps = bySwitch ? 0 : stall;
+  homingCounted = false;
   lastEncoderCount = encoder->count();
   stepsAtLastCount = valve->position();
   homingStart = valve->position();
+  valve->setGentle(true);
   valve->moveBy(closingDirection * maxSteps);
   homing = HOMING_SEARCHING;
   return true;
 }
 
 void cancelHoming() {
+  valve->setGentle(false);
   if (homing == HOMING_SEARCHING) {
     homing = HOMING_IDLE;
   }
@@ -165,9 +170,10 @@ bool stalled() {
   if (count != lastEncoderCount) {
     lastEncoderCount = count;
     stepsAtLastCount = valve->position();
+    homingCounted = true;
     return false;
   }
-  return labs(valve->position() - stepsAtLastCount) >= stallSteps;
+  return homingCounted && labs(valve->position() - stepsAtLastCount) >= stallSteps;
 }
 
 void watchHomeSwitch() {
@@ -177,6 +183,7 @@ void watchHomeSwitch() {
       finishHoming();
     } else if (valve->state() != ACTUATOR_MOVING) {
       homing = HOMING_FAILED;
+      valve->setGentle(false);
       valve->moveTo(homingStart);
     }
     return;
@@ -220,6 +227,7 @@ void handleLine() {
     cancelHoming();
     valve->setZero();
     encoder->reset();
+    homing = HOMING_IDLE;
   } else if (sscanf(line, "HOM %ld %ld", &target, &stall) >= 1) {
     if (!startHoming(target, stall)) {
       Serial.println(F("ERR"));

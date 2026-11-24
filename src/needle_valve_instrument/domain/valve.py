@@ -68,7 +68,7 @@ def homing_steps(valve):
     return round(HOMING_MARGIN * valve.positions * steps_per_position(valve))
 
 
-STALL_COUNTS = 3
+STALL_COUNTS = 1.5
 
 
 def stall_steps(settings):

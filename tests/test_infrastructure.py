@@ -428,7 +428,7 @@ def test_parse_sample_reads_switch_and_homing():
 def test_home_valve_sends_travel_with_margin():
     link, connection, _ = open_link(home_switch_settings())
     link.home_valve()
-    assert connection.written == ["HOM 600 8\n"]
+    assert connection.written == ["HOM 600 4\n"]
 
 
 def test_simulator_finds_zero_at_the_switch():

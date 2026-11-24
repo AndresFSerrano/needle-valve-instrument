@@ -32,7 +32,7 @@ EQUATIONS = {
         r"s = n\,s_{\mathrm{vuelta}}",
     ),
     "cero": (
-        r"s_{\mathrm{cero}} = \frac{3\,s_{\mathrm{vuelta}}}{c}",
+        r"s_{\mathrm{cero}} = \frac{1{,}5\,s_{\mathrm{vuelta}}}{c}",
         r"s_{\mathrm{max}} = 1{,}2\,n_{\mathrm{max}}\,s_{\mathrm{vuelta}}",
     ),
     "modelos": (

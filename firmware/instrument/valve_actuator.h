@@ -16,6 +16,7 @@ class ValveActuator {
   virtual long position() const = 0;
   virtual int direction() const = 0;
   virtual ActuatorState state() const = 0;
+  virtual void setGentle(bool) {}
 };
 
 class NoValve : public ValveActuator {
@@ -142,6 +143,10 @@ class FourPhaseValve : public StepperValve {
     }
   }
 
+  void setGentle(bool gentle) override {
+    gentle_ = gentle;
+  }
+
   void step(bool forward) override {
     phase_ = (phase_ + (forward ? 1 : PHASES - 1)) % PHASES;
     writePhase();
@@ -153,11 +158,14 @@ class FourPhaseValve : public StepperValve {
 
   void writePhase() {
     static const byte SEQUENCE[PHASES] = {0b0011, 0b0110, 0b1100, 0b1001};
+    static const byte WAVE[PHASES] = {0b0001, 0b0010, 0b0100, 0b1000};
+    byte coils = gentle_ ? WAVE[phase_] : SEQUENCE[phase_];
     for (byte index = 0; index < COILS; index++) {
-      digitalWrite(pins_[index], bitRead(SEQUENCE[phase_], index));
+      digitalWrite(pins_[index], bitRead(coils, index));
     }
   }
 
   int pins_[COILS] = {-1, -1, -1, -1};
   byte phase_ = 0;
+  bool gentle_ = false;
 };

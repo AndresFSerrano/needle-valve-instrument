@@ -46,9 +46,9 @@ El recorrido de *n*max vueltas se divide en *p*max posiciones. La posición *p* 
 
 ![u = 100 p sobre p máximo; n = n máximo sobre p máximo por p; s = n por pasos por vuelta](docs/formulas/valvula.png)
 
-El cero es la posición con la aguja en el asiento, y la aplicación lo busca al conectar con la placa. El motor cierra la válvula hasta que da *s*cero pasos sin que el encoder, de *c* cuentas por vuelta, cuente ninguna, porque la aguja tocó el asiento y el eje dejó de girar. Si está marcado el final de carrera, cierra hasta que el interruptor se cierra. Si da *s*max pasos sin encontrar el cero, vuelve a donde empezó sin fijarlo:
+El cero es la posición con la aguja en el asiento, y la aplicación lo busca al conectar con la placa. El motor cierra la válvula con una sola bobina encendida, con menos fuerza, para que al tocar el asiento patine en vez de apretar la aguja. Cierra hasta que da *s*cero pasos sin que el encoder, de *c* cuentas por vuelta, cuente ninguna, porque la aguja tocó el asiento y el eje dejó de girar. El cero solo se acepta si el encoder contó al menos una vez durante el cierre; si no contó, no hay forma de saber que la aguja llegó al asiento. Si está marcado el final de carrera, cierra hasta que el interruptor se cierra. Si da *s*max pasos sin encontrar el cero, vuelve a donde empezó sin fijarlo:
 
-![pasos sin cuentas = 3 pasos por vuelta sobre c; pasos máximos = 1,2 n máximo por pasos por vuelta](docs/formulas/cero.png)
+![pasos sin cuentas = 1,5 pasos por vuelta sobre c; pasos máximos = 1,2 n máximo por pasos por vuelta](docs/formulas/cero.png)
 
 En modo automático la aplicación lleva el caudal *Q* al caudal deseado *Q\** moviendo la válvula con pasos *Δp*. El primer paso es un cuarto del recorrido. Cada vez que el caudal pasa al otro lado de *Q\** el paso se reduce a la mitad, y mientras sigue del mismo lado crece un 20 %. La válvula se detiene cuando el error queda dentro de la tolerancia *δQ*, que es el 5 % de *Q\** o la resolución del sensor en la ventana *τ* si esta es mayor, y vuelve a moverse cuando el error supera el doble de *δQ*. Entre una corrección y la siguiente espera el tiempo *T* de **Control** en Configuración, 2 s por defecto:
 
@@ -96,7 +96,7 @@ La aplicación funciona aunque falte alguna parte del montaje y tiene tres pesta
 2. En Configuración, **Partes conectadas** marca lo que está montado, y lo demás desaparece de la pantalla y del esquema. Con solo el YF-S401, sus tres cables van directo al Arduino. **Unidades** fija el volumen (mL, L, cm³, m³, in³, ft³, gal o fl oz) y el tiempo (s, min o h), y el caudal se muestra en volumen por tiempo.
 3. **Líquido** o **Gas**, en el encabezado, elige el fluido de trabajo.
 4. **Modo** define quién mueve la válvula. En **Manual** la mueven los mandos de **Motor y válvula**. En **Automático** se elige el sensor y el caudal deseado, que solo cuenta al pulsar **Aplicar** o Enter. La aplicación mueve la válvula hasta alcanzarlo, necesita la calibración guardada de ese sensor y oculta los mandos manuales salvo **Detener**. Con el método PID aparece además **Sintonizar**, y **Detener** cancela la sintonía.
-5. **Motor y válvula** muestra en grande la apertura real. La barra y la casilla fijan la apertura pedida, que se alcanza con **Ir**, y **Cerrar** y **Abrir** la mueven de a 1 %. Mientras se busca el cero, la apertura se muestra como «—». La velocidad del motor es **Tiempo entre pasos**, en Configuración.
+5. **Motor y válvula** muestra en grande la apertura real. La barra y la casilla fijan la apertura pedida, que se alcanza con **Ir**, y **Cerrar** y **Abrir** la mueven de a 1 %. Mientras se busca el cero, la apertura se muestra como «—», y si no se encontró, como «Sin cero». Al encontrarlo, debajo aparece la apertura que tenía la válvula al iniciar, que es lo que cerró hasta trancarse. La velocidad del motor es **Tiempo entre pasos**, en Configuración.
 6. Cada paso de fluido aparece como una corrida. La corrida se cierra tras una pausa de más de 2 s o cuando la válvula empieza a moverse, y queda con su posición y su fluido. En la tabla se escribe el volumen, y la columna **Uso** la marca como **Calibración** o **Prueba**. **Exportar** guarda la tabla en CSV, con el separador elegido, o en Excel.
 7. En la pestaña Calibración se elige el modelo y se ven sus coeficientes y su R². Al pulsar un punto se marca su corrida en la tabla, y **Descartar** la quita del ajuste. **Guardar** fija el modelo con sus corridas, que se pueden revisar al abrir de nuevo la aplicación.
 8. La gráfica en vivo usa la hora del computador y marca el inicio y el fin de cada toma. **Detener gráfica** muestra todo lo medido, hasta unas cuatro horas, sin dejar de medir.
@@ -121,7 +121,7 @@ Texto a 115200 baudios, una orden por línea.
 | `SPD <µs>` | Cambia el intervalo entre pasos |
 | `STP` | Detiene el motor |
 | `ZER` | Fija el cero del motor y del encoder |
-| `HOM <pasos> <sin cuentas>` | Cierra como mucho `<pasos>` hasta que el final de carrera se cierre o el encoder no cuente en `<sin cuentas>` pasos, y ahí fija el cero |
+| `HOM <pasos> <sin cuentas>` | Cierra como mucho `<pasos>` con menos fuerza hasta que el final de carrera se cierre o el encoder, después de contar al menos una vez, no cuente en `<sin cuentas>` pasos, y ahí fija el cero |
 | `RST` | Pone en cero los contadores de pulsos |
 
 En `CFG`, `<motor>` es 0 sin motor, 1 para STEP/DIR y 2 para 4 fases. `<encoder>` es 0 sin encoder, 1 de cuadratura y 2 de un canal. El de un canal usa solo `<a>`, cuenta un flanco por diente y toma el sentido del motor. `<final>` es 1 si hay final de carrera, entre `<pin final>` y GND, y `<cierre>` es el signo de los pasos que cierran la válvula (−1, o 1 con el giro invertido).
