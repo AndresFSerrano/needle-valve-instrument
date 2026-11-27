@@ -28,6 +28,7 @@ from needle_valve_instrument.domain.settings import (
     RunPurpose,
     ValveSettings,
 )
+from needle_valve_instrument.domain.valve import homing_backoff_steps, steps_per_turn
 from needle_valve_instrument.infrastructure.csv_session_recorder import CsvSessionRecorder
 from needle_valve_instrument.infrastructure.json_settings_store import JsonSettingsStore
 from needle_valve_instrument.infrastructure.serial_instrument_link import (
@@ -428,7 +429,13 @@ def test_parse_sample_reads_switch_and_homing():
 def test_home_valve_sends_travel_with_margin():
     link, connection, _ = open_link(home_switch_settings())
     link.home_valve()
-    assert connection.written == ["HOM 600 4\n"]
+    backoff = homing_backoff_steps(home_switch_settings().valve)
+    assert connection.written == [f"HOM 600 4 {backoff}\n"]
+
+
+def test_home_valve_backs_off_a_quarter_turn_before_closing():
+    valve = home_switch_settings().valve
+    assert homing_backoff_steps(valve) == round(steps_per_turn(valve) / 4)
 
 
 def test_simulator_finds_zero_at_the_switch():

@@ -8,6 +8,7 @@ from needle_valve_instrument.domain.sample import HomingState, Sample
 from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind, has_encoder, has_home_switch, has_valve
 from needle_valve_instrument.domain.valve import (
     closing_direction,
+    homing_backoff_steps,
     homing_steps,
     position_to_steps,
     stall_steps,
@@ -150,8 +151,12 @@ class SerialInstrumentLink(InstrumentLink):
         self._send("ZER")
 
     def home_valve(self):
-        stall = stall_steps(self.settings) if has_encoder(self.settings) else 0
-        self._send(f"HOM {homing_steps(self.settings.valve)} {stall}")
+        if not has_encoder(self.settings):
+            self._send(f"HOM {homing_steps(self.settings.valve)} 0 0")
+            return
+        stall = stall_steps(self.settings)
+        backoff = homing_backoff_steps(self.settings.valve)
+        self._send(f"HOM {homing_steps(self.settings.valve)} {stall} {backoff}")
 
     def _read_lines(self):
         waiting = self.connection.in_waiting

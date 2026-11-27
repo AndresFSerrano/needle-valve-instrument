@@ -68,6 +68,13 @@ def homing_steps(valve):
     return round(HOMING_MARGIN * valve.positions * steps_per_position(valve))
 
 
+HOMING_BACKOFF_TURNS = 0.25
+
+
+def homing_backoff_steps(valve):
+    return round(HOMING_BACKOFF_TURNS * steps_per_turn(valve))
+
+
 STALL_COUNTS = 1.5
 
 

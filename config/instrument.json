@@ -8,7 +8,7 @@
     "reference": 3,
     "beam_channel": 0,
     "threshold_channel": 1,
-    "paddle_connected": false
+    "paddle_connected": true
   },
   "valve": {
     "actuator": "four_phase",

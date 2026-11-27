@@ -46,7 +46,7 @@ El recorrido de *n*max vueltas se divide en *p*max posiciones. La posición *p* 
 
 ![u = 100 p sobre p máximo; n = n máximo sobre p máximo por p; s = n por pasos por vuelta](docs/formulas/valvula.png)
 
-El cero es la posición con la aguja en el asiento, y la aplicación lo busca al conectar con la placa. El motor cierra la válvula con una sola bobina encendida, con menos fuerza, para que al tocar el asiento patine en vez de apretar la aguja. Cierra hasta que da *s*cero pasos sin que el encoder, de *c* cuentas por vuelta, cuente ninguna, porque la aguja tocó el asiento y el eje dejó de girar. El cero solo se acepta si el encoder contó al menos una vez durante el cierre; si no contó, no hay forma de saber que la aguja llegó al asiento. Si está marcado el final de carrera, cierra hasta que el interruptor se cierra. Si da *s*max pasos sin encontrar el cero, vuelve a donde empezó sin fijarlo:
+El cero es la posición con la aguja en el asiento, y la aplicación lo busca al conectar con la placa. Con encoder, primero abre un cuarto de vuelta con fuerza normal, para que el encoder cuente aunque la válvula ya esté cerrada. Luego el motor cierra la válvula con una sola bobina encendida, con menos fuerza, para que al tocar el asiento patine en vez de apretar la aguja. Cierra hasta que da *s*cero pasos sin que el encoder, de *c* cuentas por vuelta, cuente ninguna, porque la aguja tocó el asiento y el eje dejó de girar. El cero solo se acepta si el encoder contó al menos una vez durante el cierre; si no contó, no hay forma de saber que la aguja llegó al asiento. Si está marcado el final de carrera, cierra hasta que el interruptor se cierra. Si da *s*max pasos sin encontrar el cero, vuelve a donde empezó sin fijarlo:
 
 ![pasos sin cuentas = 1,5 pasos por vuelta sobre c; pasos máximos = 1,2 n máximo por pasos por vuelta](docs/formulas/cero.png)
 
@@ -121,7 +121,7 @@ Texto a 115200 baudios, una orden por línea.
 | `SPD <µs>` | Cambia el intervalo entre pasos |
 | `STP` | Detiene el motor |
 | `ZER` | Fija el cero del motor y del encoder |
-| `HOM <pasos> <sin cuentas>` | Cierra como mucho `<pasos>` con menos fuerza hasta que el final de carrera se cierre o el encoder, después de contar al menos una vez, no cuente en `<sin cuentas>` pasos, y ahí fija el cero |
+| `HOM <pasos> <sin cuentas> <retroceso>` | Abre `<retroceso>` pasos con fuerza normal y luego cierra como mucho `<pasos>` con menos fuerza hasta que el final de carrera se cierre o el encoder, después de contar al menos una vez, no cuente en `<sin cuentas>` pasos, y ahí fija el cero |
 | `RST` | Pone en cero los contadores de pulsos |
 
 En `CFG`, `<motor>` es 0 sin motor, 1 para STEP/DIR y 2 para 4 fases. `<encoder>` es 0 sin encoder, 1 de cuadratura y 2 de un canal. El de un canal usa solo `<a>`, cuenta un flanco por diente y toma el sentido del motor. `<final>` es 1 si hay final de carrera, entre `<pin final>` y GND, y `<cierre>` es el signo de los pasos que cierran la válvula (−1, o 1 con el giro invertido).
