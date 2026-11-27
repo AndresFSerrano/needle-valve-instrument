@@ -115,6 +115,7 @@ class ValveSettings:
     positions: int = 10
     sweep_dwell_s: float = 5.0
     motor: MotorSettings = field(default_factory=MotorSettings)
+    find_zero: bool = True
 
 
 @dataclass(frozen=True)
@@ -247,7 +248,7 @@ def has_home_switch(settings):
 
 
 def can_find_zero(settings):
-    return has_home_switch(settings) or has_encoder(settings)
+    return settings.valve.find_zero and (has_home_switch(settings) or has_encoder(settings))
 
 
 def pulse_pins(settings):

@@ -28,6 +28,7 @@ from needle_valve_instrument.application.use_cases.valve import (
     advance_tuning,
     control_flow,
     control_flow_pid,
+    home_valve,
     set_valve_position,
     start_flow_search,
     start_pid,
@@ -53,6 +54,7 @@ from needle_valve_instrument.domain.settings import (
     MeasurementSettings,
     PinSettings,
     RunPurpose,
+    ValveSettings,
 )
 from needle_valve_instrument.domain.step_tuning import TuningPhase
 
@@ -400,3 +402,12 @@ def test_tuned_gains_are_saved():
     saved = save_control_gains(store, InstrumentSettings(), PidGains(1.5, 3.0, 0.0))
     assert (saved.control.kp, saved.control.ti_s, saved.control.td_s) == (1.5, 3.0, 0.0)
     assert store.saved == saved
+
+
+def test_home_valve_skips_the_zero_search_when_it_is_turned_off():
+    link = MemoryLink()
+    off = replace(InstrumentSettings(), valve=ValveSettings(find_zero=False))
+    assert home_valve(link, off) is False
+    assert link.homed is False
+    assert home_valve(link, InstrumentSettings()) is True
+    assert link.homed is True

@@ -192,6 +192,7 @@ class SettingsPanel(QWidget):
         self.steps_per_revolution = _int_spin(1, 100000)
         self.microsteps = _int_spin(1, 256)
         self.inverted = QCheckBox("Invertir giro")
+        self.find_zero = QCheckBox("Buscar el cero al conectar")
         self.step_interval = _int_spin(50, 100000)
         self.step_interval.setSuffix(" µs")
         form.addRow("Accionamiento", self.actuator)
@@ -201,6 +202,7 @@ class SettingsPanel(QWidget):
         form.addRow("Micropasos", self.microsteps)
         form.addRow("Tiempo entre pasos", self.step_interval)
         form.addRow("", self.inverted)
+        form.addRow("", self.find_zero)
         self.motor_pins = [_int_spin(0, 53) for _ in range(4)]
         self.motor_pin_labels = [QLabel() for _ in range(4)]
         for label, spin in zip(self.motor_pin_labels, self.motor_pins, strict=True):
@@ -330,6 +332,7 @@ class SettingsPanel(QWidget):
         self.steps_per_revolution.setValue(valve.motor.steps_per_revolution)
         self.microsteps.setValue(valve.motor.microsteps)
         self.inverted.setChecked(valve.motor.inverted)
+        self.find_zero.setChecked(valve.find_zero)
         self.step_interval.setValue(valve.motor.step_interval_us)
         for spin, pin in zip(self.motor_pins, valve.motor.pins, strict=True):
             spin.setValue(pin)
@@ -436,6 +439,7 @@ class SettingsPanel(QWidget):
             self.positions.value(),
             current.valve.sweep_dwell_s,
             motor,
+            self.find_zero.isChecked(),
         )
         encoder = EncoderSettings(
             self.encoder_kind.currentData() if encoder_connected else EncoderKind.NONE,

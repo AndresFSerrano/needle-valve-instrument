@@ -394,7 +394,9 @@ def test_settings_panel_applies_valid_values_and_rejects_invalid(application):
     panel = window.settings_panel
     panel.positions.setValue(20)
     panel.encoder_counts.setValue(600)
+    panel.find_zero.setChecked(False)
     panel._save()
+    assert store.settings.valve.find_zero is False
     assert store.settings.valve.positions == 20
     assert store.settings.encoder.counts_per_turn == 600
     panel.paddle_pin.setValue(3)
