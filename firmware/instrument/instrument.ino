@@ -6,7 +6,7 @@ const unsigned long REPORT_INTERVAL_MS = 10;
 const unsigned long MIN_BLOCKED_US = 300;
 const unsigned long ENCODER_GRACE_MS = 200;
 const byte LINE_CAPACITY = 72;
-const char HELLO_LINE[] = "HELLO needle-valve-instrument 9";
+const char HELLO_LINE[] = "HELLO needle-valve-instrument 10";
 
 volatile unsigned long paddlePulses = 0;
 volatile unsigned long referencePulses = 0;
@@ -43,6 +43,8 @@ long lastEncoderCount = 0;
 long stepsAtLastCount = 0;
 bool homingCounted = false;
 int encoderKind = 0;
+long travelSteps = 0;
+long endZoneSteps = 0;
 
 char line[LINE_CAPACITY];
 byte lineLength = 0;
@@ -262,6 +264,9 @@ void handleLine() {
     valve->moveBy(target);
   } else if (sscanf(line, "SPD %lu", &intervalUs) == 1) {
     valve->setInterval(intervalUs);
+  } else if (sscanf(line, "LIM %ld %ld", &target, &stall) == 2) {
+    travelSteps = labs(target);
+    endZoneSteps = labs(stall);
   } else if (!handleConfiguration()) {
     Serial.println(F("ERR"));
   }
@@ -320,8 +325,27 @@ void setup() {
   Serial.println(HELLO_LINE);
 }
 
+bool nearEndOfTravel() {
+  if (valve->state() != ACTUATOR_MOVING || endZoneSteps <= 0) {
+    return false;
+  }
+  long position = valve->position();
+  int toward = valve->direction();
+  bool closingNearSeat = toward == closingDirection && labs(position) <= endZoneSteps;
+  long openEnd = -closingDirection * travelSteps;
+  bool openingNearTop = travelSteps > 0 && toward == -closingDirection && labs(openEnd - position) <= endZoneSteps;
+  return closingNearSeat || openingNearTop;
+}
+
+void softenEnds() {
+  if (homing != HOMING_SEARCHING) {
+    valve->setGentle(nearEndOfTravel());
+  }
+}
+
 void loop() {
   readCommands();
+  softenEnds();
   valve->update();
   encoder->update(encoderDirection());
   watchHomeSwitch();

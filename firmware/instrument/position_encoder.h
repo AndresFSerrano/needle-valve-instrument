@@ -21,12 +21,14 @@ class NoEncoder : public PositionEncoder {
 class QuadratureEncoder : public PositionEncoder {
  public:
   void configure(int pinA, int pinB) override {
+    if (pinA != pinA_ || pinB != pinB_) {
+      count_ = 0;
+    }
     pinA_ = pinA;
     pinB_ = pinB;
     pinMode(pinA_, INPUT_PULLUP);
     pinMode(pinB_, INPUT_PULLUP);
     state_ = readState();
-    count_ = 0;
   }
 
   void update(int) override {
@@ -54,11 +56,13 @@ class QuadratureEncoder : public PositionEncoder {
 class SingleChannelEncoder : public PositionEncoder {
  public:
   void configure(int pin, int) override {
+    if (pin != pin_) {
+      count_ = 0;
+    }
     pin_ = pin;
     pinMode(pin_, INPUT_PULLUP);
     level_ = digitalRead(pin_);
     candidate_ = level_;
-    count_ = 0;
   }
 
   void update(int direction) override {
