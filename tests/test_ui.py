@@ -593,8 +593,7 @@ def test_zero_button_sets_the_current_opening_as_zero(application):
     buttons["Fijar aquí"].click()
     run_simulator(controller, 2)
     assert controller.session.valve_position == pytest.approx(0)
-    assert window.metrics.slip.isVisibleTo(window)
-    assert window.metrics.slip.value.text() == "0,00"
+    assert window.metrics.motor.value.text() == "0,00"
     controller.shutdown()
 
 
