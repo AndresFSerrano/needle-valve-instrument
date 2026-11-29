@@ -13,8 +13,7 @@ WARNING = "#e6a93c"
 DANGER = "#e06666"
 PADDLE_COLOR = "#2fb8a6"
 REFERENCE_COLOR = "#e6a93c"
-BEAM_COLOR = "#9d8df1"
-THRESHOLD_COLOR = "#e06666"
+OPENING_COLOR = "#9d8df1"
 
 STYLE_SHEET = f"""
 QWidget {{ background: {BACKGROUND}; color: {TEXT}; font-size: 13px; }}

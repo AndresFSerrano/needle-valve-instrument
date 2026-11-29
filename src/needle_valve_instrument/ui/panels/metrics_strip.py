@@ -18,8 +18,6 @@ class MetricsStrip(QWidget):
         self.reference = MetricCard("YF-S401")
         self.paddle = MetricCard("Paletas")
         self.difference = MetricCard("Diferencia")
-        self.beam = MetricCard("Receptor")
-        self.threshold = MetricCard("Umbral")
         self.position = MetricCard("Apertura")
         self.motor = MetricCard("Motor")
         self.encoder = MetricCard("Encoder")
@@ -31,8 +29,6 @@ class MetricsStrip(QWidget):
             self.reference,
             self.paddle,
             self.difference,
-            self.beam,
-            self.threshold,
             self.position,
             self.motor,
             self.encoder,
@@ -47,7 +43,7 @@ class MetricsStrip(QWidget):
 
     def show_parts(self, settings):
         paddle = settings.pins.paddle_connected
-        for card in (self.paddle, self.difference, self.beam, self.threshold):
+        for card in (self.paddle, self.difference):
             card.setVisible(paddle)
         valve = has_valve(settings)
         self.position.setVisible(valve)
@@ -69,8 +65,6 @@ class MetricsStrip(QWidget):
         self.reference.show_value(*flow_text(readings.reference_hz, reference, units))
         self.paddle.show_value(*flow_text(readings.paddle_hz, paddle, units))
         self.difference.show_value(_optional(readings.difference_percent, 1), "%")
-        self.beam.show_value(str(update.sample.beam), f"A{settings.pins.beam_channel}")
-        self.threshold.show_value(str(update.sample.threshold), f"A{settings.pins.threshold_channel}")
         self.position.show_value(
             opening_text(self.controller.session.valve_position, settings.valve, update.sample.homing)
         )
