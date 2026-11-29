@@ -17,6 +17,7 @@ class MeasurementSession:
         self.reconfigure(measurement)
         self.runs = []
         self.valve_position = 0.0
+        self.requested_position = None
         self.next_run_number = 1
         self.latest = None
         self.start_opening = StartOpeningTracker()
@@ -34,6 +35,10 @@ class MeasurementSession:
 
     def set_valve_position(self, position):
         self.valve_position = position
+        self.requested_position = position
+
+    def drop_request(self):
+        self.requested_position = None
 
     def ingest(self, sample):
         if sample.valve_position is not None:

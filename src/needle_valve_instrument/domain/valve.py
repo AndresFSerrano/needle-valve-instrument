@@ -19,6 +19,10 @@ def opening_percent(position, valve):
     return 100 * position / valve.positions
 
 
+def position_from_opening(percent, valve):
+    return percent * valve.positions / 100
+
+
 def clamp_position(position, valve):
     return max(0, min(valve.positions, position))
 
@@ -84,6 +88,17 @@ def stall_steps(settings):
 
 def closing_direction(valve):
     return 1 if valve.motor.inverted else -1
+
+
+END_ZONE_FRACTION = 0.03
+
+
+def travel_steps(valve):
+    return round(valve.positions * steps_per_position(valve))
+
+
+def end_zone_steps(valve):
+    return round(END_ZONE_FRACTION * travel_steps(valve))
 
 
 def sweep_positions(valve):
