@@ -463,7 +463,8 @@ def test_only_the_flow_sensor_hides_paddles_motor_and_encoder(application):
     assert not window.controls_column.isVisibleTo(window)
     assert not window.comparison_plot.isVisibleTo(window)
     assert not window.valve_plot.isVisibleTo(window)
-    assert not window.live_charts.signal_plot.isVisibleTo(window)
+    assert not window.live_charts.opening_button.isVisibleTo(window)
+    assert not window.live_charts.opening_plot.isVisibleTo(window)
     assert not window.metrics.paddle.isVisibleTo(window)
     assert not window.metrics.position.isVisibleTo(window)
     assert window.runs_panel.table.isColumnHidden(5)
@@ -536,6 +537,26 @@ def test_live_plot_uses_clock_time_and_marks_each_take(application, tmp_path):
     run_simulator(controller, 10)
     controller.toggle_recording()
     assert [line.label.format for line in window.live_charts.take_marks] == ["Inicio de la toma", "Fin de la toma"]
+    controller.shutdown()
+
+
+def test_opening_chart_is_optional_and_follows_the_valve(application):
+    controller = controller_with(simulated_settings())
+    window = open_window(controller)
+    charts = window.live_charts
+    assert charts.opening_button.isVisibleTo(window)
+    assert not charts.opening_plot.isVisibleTo(window)
+    charts.opening_button.click()
+    assert charts.opening_plot.isVisibleTo(window)
+    assert charts.opening_button.text() == "Ocultar apertura"
+    assert not charts.flow_plot.getAxis("bottom").label.isVisible()
+    controller.connect_board()
+    controller.set_position(controller.settings.valve.positions / 2)
+    run_simulator(controller, 100)
+    assert charts.opening[-1] == pytest.approx(50)
+    charts.opening_button.click()
+    assert not charts.opening_plot.isVisibleTo(window)
+    assert charts.opening_button.text() == "Ver apertura"
     controller.shutdown()
 
 
