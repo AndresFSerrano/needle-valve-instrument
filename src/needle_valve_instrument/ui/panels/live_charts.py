@@ -6,7 +6,7 @@ import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSplitter, QVBoxLayout, QWidget
 
-from needle_valve_instrument.domain.settings import flow_channels, has_valve
+from needle_valve_instrument.domain.settings import FlowChannel, has_valve
 from needle_valve_instrument.domain.valve import opening_percent
 from needle_valve_instrument.ui.formatting import flow_unit_name
 from needle_valve_instrument.ui.theme import (
@@ -24,13 +24,14 @@ LIVE_WINDOW_S = 60
 LIVE_POINTS = int(LIVE_WINDOW_S * SAMPLES_PER_S * 1.2)
 REDRAW_MS = 200
 TIME_LABEL = "Hora"
+RATE_LABEL = "pulsos/s"
 TAKE_LABELS = {True: "Inicio de la toma", False: "Fin de la toma"}
 TAKE_COLORS = {True: ACCENT, False: DANGER}
 PAUSE_TEXTS = {False: "Detener gráfica", True: "Seguir midiendo"}
 OPENING_TEXTS = {False: "Ver apertura", True: "Ocultar apertura"}
 FLOW_SHARE = 3
 OPENING_SHARE = 2
-NO_OPENING = float("nan")
+NO_VALUE = float("nan")
 
 
 def _newest(series, points):
@@ -47,11 +48,15 @@ def _clock_plot(title):
     plot.setDownsampling(auto=True, mode="peak")
     plot.setClipToView(True)
     plot.getViewBox().setAutoVisible(y=True)
+    plot.getAxis("left").enableAutoSIPrefix(False)
     return plot
 
 
-def _live_curve(plot, color, **options):
-    return plot.plot(pen=pg.mkPen(color, width=2), connect="finite", antialias=False, **options)
+def _live_curve(color, name=None):
+    curve = pg.PlotDataItem(pen=pg.mkPen(color, width=2), connect="finite", antialias=False, name=name)
+    curve.setDownsampling(auto=True, method="peak")
+    curve.setClipToView(True)
+    return curve
 
 
 class LiveCharts(QWidget):
@@ -62,13 +67,16 @@ class LiveCharts(QWidget):
         self.reference = deque(maxlen=HISTORY)
         self.paddle = deque(maxlen=HISTORY)
         self.opening = deque(maxlen=HISTORY)
+        self.requested = deque(maxlen=HISTORY)
         self.plotted_state = None
-        self.in_flow_units = False
+        self.reference_in_flow = False
+        self.paddle_in_flow = False
         self.flow_factor = 1.0
         self.setpoint_ml_s = None
         self.clock_offset = None
         self.last_t_ms = None
         self.take_marks = []
+        self.curve_on_rate_axis = {}
         self.paused = False
         self.showing_opening = False
         self.dirty = False
@@ -107,9 +115,22 @@ class LiveCharts(QWidget):
     def _build_flow_plot(self):
         self.flow_plot = _clock_plot("Caudal")
         self.flow_plot.setLabel("bottom", TIME_LABEL)
+        item = self.flow_plot.getPlotItem()
+        item.getViewBox().setLimits(yMin=0)
         self.legend = self.flow_plot.addLegend(offset=(10, 10))
-        self.reference_curve = _live_curve(self.flow_plot, REFERENCE_COLOR, name="YF-S401")
-        self.paddle_curve = _live_curve(self.flow_plot, PADDLE_COLOR, name="Paletas")
+        self.rate_view = pg.ViewBox()
+        self.rate_view.setLimits(yMin=0)
+        item.scene().addItem(self.rate_view)
+        rate_axis = item.getAxis("right")
+        rate_axis.linkToView(self.rate_view)
+        rate_axis.enableAutoSIPrefix(False)
+        rate_axis.setLabel(RATE_LABEL)
+        self.rate_view.setXLink(item)
+        item.getViewBox().sigResized.connect(self._fit_rate_view)
+        self.reference_curve = _live_curve(REFERENCE_COLOR, "YF-S401")
+        self.paddle_curve = _live_curve(PADDLE_COLOR, "Paletas")
+        self._place(self.reference_curve, False)
+        self._place(self.paddle_curve, False)
         self.setpoint_line = pg.InfiniteLine(angle=0, pen=pg.mkPen(WARNING, width=1.5, style=Qt.PenStyle.DashLine))
         self.setpoint_line.setVisible(False)
         self.flow_plot.addItem(self.setpoint_line)
@@ -120,8 +141,34 @@ class LiveCharts(QWidget):
         self.opening_plot.setLabel("left", "%")
         self.opening_plot.setLabel("bottom", TIME_LABEL)
         self.opening_plot.setYRange(0, 100)
-        self.opening_curve = _live_curve(self.opening_plot, OPENING_COLOR)
+        self.opening_plot.addLegend(offset=(10, 10))
+        self.opening_curve = _live_curve(OPENING_COLOR, "Real")
+        self.requested_curve = _live_curve(WARNING, "Pedida")
+        self.opening_plot.addItem(self.requested_curve)
+        self.opening_plot.addItem(self.opening_curve)
         return self.opening_plot
+
+    def _fit_rate_view(self):
+        main = self.flow_plot.getPlotItem().getViewBox()
+        self.rate_view.setGeometry(main.sceneBoundingRect())
+        self.rate_view.linkedViewChanged(main, self.rate_view.XAxis)
+
+    def _place(self, curve, on_rate_axis):
+        current = self.curve_on_rate_axis.get(curve)
+        if current == on_rate_axis:
+            return
+        item = self.flow_plot.getPlotItem()
+        if current is True:
+            self.rate_view.removeItem(curve)
+            self.legend.removeItem(curve)
+        elif current is False:
+            item.removeItem(curve)
+        if on_rate_axis:
+            self.rate_view.addItem(curve)
+            self.legend.addItem(curve, curve.name())
+        else:
+            item.addItem(curve)
+        self.curve_on_rate_axis[curve] = on_rate_axis
 
     def show_setpoint(self, value):
         self.setpoint_ml_s = value
@@ -145,9 +192,10 @@ class LiveCharts(QWidget):
     def show_update(self, update):
         readings = self.controller.live_readings(update)
         self.times.append(self._clock_time(update.sample.t_ms))
-        self.reference.append(self._value(readings.reference_ml_s, readings.reference_hz))
-        self.paddle.append(self._value(readings.paddle_ml_s, readings.paddle_hz))
+        self.reference.append(self._value(readings.reference_ml_s, readings.reference_hz, self.reference_in_flow))
+        self.paddle.append(self._value(readings.paddle_ml_s, readings.paddle_hz, self.paddle_in_flow))
         self.opening.append(self._opening(update.sample.valve_position))
+        self.requested.append(self._opening(self.controller.session.requested_position))
         self.dirty = True
 
     def _redraw_if_dirty(self):
@@ -168,12 +216,12 @@ class LiveCharts(QWidget):
         self.flow_plot.addItem(line)
         self.take_marks.append(line)
 
-    def _value(self, flow, rate):
-        return flow * self.flow_factor if self.in_flow_units and flow is not None else rate
+    def _value(self, flow, rate, in_flow):
+        return flow * self.flow_factor if in_flow and flow is not None else rate
 
     def _opening(self, position):
         if position is None:
-            return NO_OPENING
+            return NO_VALUE
         return opening_percent(position, self.controller.settings.valve)
 
     def _show_opening_plot(self):
@@ -187,19 +235,29 @@ class LiveCharts(QWidget):
             share = FLOW_SHARE + OPENING_SHARE
             self.splitter.setSizes([total * FLOW_SHARE // share, total * OPENING_SHARE // share])
 
+    def _show_units(self, settings):
+        calibration = settings.calibration
+        paddle = settings.pins.paddle_connected
+        self.reference_in_flow = calibration.for_channel(FlowChannel.REFERENCE) is not None
+        self.paddle_in_flow = calibration.for_channel(FlowChannel.PADDLE) is not None
+        shown = {self.reference_in_flow, self.paddle_in_flow} if paddle else {self.reference_in_flow}
+        mixed = len(shown) > 1
+        self._place(self.reference_curve, mixed and not self.reference_in_flow)
+        self._place(self.paddle_curve, mixed and not self.paddle_in_flow)
+        self.flow_plot.getPlotItem().showAxis("right", mixed)
+        self.flow_plot.setLabel("left", flow_unit_name(settings.units) if True in shown else RATE_LABEL)
+
     def _settings_changed(self, _settings=None):
         self._show_opening_plot()
         settings = self.controller.settings
-        channels = flow_channels(settings)
-        state = (settings.calibration, channels, settings.units, settings.valve)
+        state = (settings.calibration, settings.pins.paddle_connected, settings.units, settings.valve)
         if state == self.plotted_state:
             return
         self.plotted_state = state
-        for series in (self.times, self.reference, self.paddle, self.opening):
+        for series in (self.times, self.reference, self.paddle, self.opening, self.requested):
             series.clear()
-        self.in_flow_units = all(settings.calibration.for_channel(channel) for channel in channels)
         self.flow_factor = settings.units.flow_from_ml_s(1.0)
-        self.flow_plot.setLabel("left", flow_unit_name(settings.units) if self.in_flow_units else "pulsos/s")
+        self._show_units(settings)
         self.show_setpoint(self.setpoint_ml_s)
         paddle = settings.pins.paddle_connected
         self.paddle_curve.setVisible(paddle)
@@ -216,6 +274,7 @@ class LiveCharts(QWidget):
         self.reference_curve.setData(times, _newest(self.reference, points))
         self.paddle_curve.setData(times, _newest(self.paddle, points))
         self.opening_curve.setData(times, _newest(self.opening, points))
+        self.requested_curve.setData(times, _newest(self.requested, points))
 
     def _drop_old_marks(self, oldest):
         for line in list(self.take_marks):

@@ -21,6 +21,7 @@ class MetricsStrip(QWidget):
         self.position = MetricCard("Apertura")
         self.motor = MetricCard("Motor")
         self.encoder = MetricCard("Encoder")
+        self.slip = MetricCard("Desfase")
         self.home_switch = MetricCard("Final de carrera")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -32,11 +33,11 @@ class MetricsStrip(QWidget):
             self.position,
             self.motor,
             self.encoder,
+            self.slip,
             self.home_switch,
         )
         for card in self.cards:
             layout.addWidget(card, 1)
-        layout.addStretch(0)
         controller.updated.connect(self.show_update)
         controller.settings_changed.connect(self.show_parts)
         self.show_parts(controller.settings)
@@ -50,10 +51,9 @@ class MetricsStrip(QWidget):
         self.motor.setVisible(valve)
         encoder = has_encoder(settings)
         self.encoder.setVisible(encoder)
+        self.slip.setVisible(encoder and valve)
         self.home_switch.setVisible(has_home_switch(settings))
         self.home_switch.show_value(EMPTY)
-        hidden = sum(1 for card in self.cards if card.isHidden())
-        self.layout().setStretch(len(self.cards), hidden)
 
     def show_update(self, update):
         settings = self.controller.settings
@@ -70,6 +70,7 @@ class MetricsStrip(QWidget):
         )
         self.motor.show_value(_optional(readings.motor_turns), "vueltas")
         self.encoder.show_value(_optional(readings.encoder_turns), "vueltas")
+        self.slip.show_value(_optional(readings.lost_turns), "vueltas")
         self._show_switch(update.sample)
 
     def _show_switch(self, sample):

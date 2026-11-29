@@ -72,7 +72,7 @@ from needle_valve_instrument.domain.valve import sweep_positions
 POLL_INTERVAL_MS = 40
 NOT_FOUND_MESSAGE = "No se encontró la placa"
 PORT_BUSY_MESSAGE = "No se pudo abrir el puerto"
-FIRMWARE_DONE_MESSAGE = "Programa cargado"
+FIRMWARE_DONE_MESSAGE = "Programa cargado: el 0 % quedó donde está la válvula"
 EXPORTED_MESSAGE = "Corridas exportadas"
 NO_CALIBRATION_MESSAGE = "Falta la calibración de ese sensor"
 
@@ -196,6 +196,7 @@ class InstrumentController(QObject):
             self.message.emit(PORT_BUSY_MESSAGE if self.settings.board.port else NOT_FOUND_MESSAGE)
             return
         self.session.restart_counting()
+        self.session.drop_request()
         self.settings_changed.emit(self.settings)
         self.timer.start()
         self._refresh_state()
@@ -336,7 +337,7 @@ class InstrumentController(QObject):
 
     def stop_motion(self):
         self._abort_tuning()
-        stop_valve(self.link)
+        stop_valve(self.link, self.session)
 
     def zero_position(self):
         zero_valve(self.link, self.session)

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from needle_valve_instrument.domain.settings import has_valve
+from needle_valve_instrument.domain.valve import opening_percent, position_from_opening
 from needle_valve_instrument.ui.formatting import (
     FLUID_NAMES,
     PURPOSE_NAMES,
@@ -30,16 +31,16 @@ from needle_valve_instrument.ui.widgets import Card, WheelToScroll, data_table, 
 
 HEADERS = [
     "#",
-    "Posición",
-    "Volumen (mL)",
-    "Duración (s)",
-    "Pulsos YF",
-    "Pulsos pal.",
+    "Apertura\n(%)",
+    "Volumen\n(mL)",
+    "Duración\n(s)",
+    "Pulsos\nYF",
+    "Pulsos\npal.",
     "YF",
     "Paletas",
-    "Dif. %",
-    "Err. YF %",
-    "Err. pal. %",
+    "Dif.\n%",
+    "Err. YF\n%",
+    "Err. pal.\n%",
     "Fluido",
     "Uso",
 ]
@@ -105,6 +106,7 @@ class RunsPanel(Card):
         self._show_parts(self.controller.settings)
         rows, self.editable = self._rows()
         units = self.controller.settings.units
+        valve = self.controller.settings.valve
         self._show_units(units)
         self.saved_label.setVisible(not self.editable)
         self.table.blockSignals(True)
@@ -112,7 +114,7 @@ class RunsPanel(Card):
         for row, (run, point) in enumerate(rows):
             values = (
                 str(run.number),
-                "" if run.valve_position is None else decimal(run.valve_position, 1),
+                "" if run.valve_position is None else decimal(opening_percent(run.valve_position, valve), 1),
                 "" if run.volume_ml is None else significant(units.volume_from_ml(run.volume_ml)),
                 decimal(run.duration_s, 1),
                 str(run.reference_pulses),
@@ -136,9 +138,9 @@ class RunsPanel(Card):
 
     def _show_units(self, units):
         labels = {
-            VOLUME_COLUMN: f"Volumen ({volume_unit_name(units)})",
-            REFERENCE_FLOW_COLUMN: f"YF ({flow_unit_name(units)})",
-            PADDLE_FLOW_COLUMN: f"Paletas ({flow_unit_name(units)})",
+            VOLUME_COLUMN: f"Volumen\n({volume_unit_name(units)})",
+            REFERENCE_FLOW_COLUMN: f"YF\n({flow_unit_name(units)})",
+            PADDLE_FLOW_COLUMN: f"Paletas\n({flow_unit_name(units)})",
         }
         for column, text in labels.items():
             self.table.horizontalHeaderItem(column).setText(text)
@@ -188,7 +190,8 @@ class RunsPanel(Card):
             volume = None if value is None else self.controller.settings.units.volume_to_ml(value)
             self.controller.assign_volume(number, volume)
         elif item.column() == POSITION_COLUMN:
-            self.controller.assign_position(number, value)
+            position = None if value is None else position_from_opening(value, self.controller.settings.valve)
+            self.controller.assign_position(number, position)
 
     def _export(self):
         dialog = ExportDialog(self)
@@ -207,7 +210,7 @@ class RunsPanel(Card):
 
     def export_to(self, path, delimiter=";"):
         columns = [column for column in range(self.table.columnCount()) if not self.table.isColumnHidden(column)]
-        headers = [self.table.horizontalHeaderItem(column).text() for column in columns]
+        headers = [self.table.horizontalHeaderItem(column).text().replace("\n", " ") for column in columns]
         rows = [[self.table.item(row, column).text() for column in columns] for row in range(self.table.rowCount())]
         self.controller.export_table(path, headers, rows, delimiter)
 

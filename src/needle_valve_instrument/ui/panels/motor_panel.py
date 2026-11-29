@@ -47,6 +47,7 @@ class MotorPanel(Card):
         grid.setVerticalSpacing(6)
         self._build_opening_row(grid, 0)
         self._build_jog_row(grid, 1)
+        self._build_zero_row(grid, 2)
         layout.addLayout(grid)
         stop_button = QPushButton("Detener")
         stop_button.clicked.connect(self._stop)
@@ -86,6 +87,14 @@ class MotorPanel(Card):
         grid.addWidget(self._label("Mover"), row, 0)
         grid.addWidget(self._button("◀ Cerrar", partial(self._jog, False)), row, 1)
         grid.addWidget(self._button("Abrir ▶", partial(self._jog, True)), row, 2)
+
+    def _build_zero_row(self, grid, row):
+        grid.addWidget(self._label("Cero"), row, 0)
+        grid.addWidget(self._button("Fijar aquí", self._set_zero), row, 1, 1, 2)
+
+    def _set_zero(self):
+        self.controller.zero_position()
+        self._sync_setpoint_to_valve()
 
     def show_settings(self, _settings):
         self._sync_setpoint_to_valve()
