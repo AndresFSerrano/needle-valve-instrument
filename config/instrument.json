@@ -12,7 +12,7 @@
   },
   "valve": {
     "actuator": "four_phase",
-    "turns": 2.6,
+    "turns": 2.61,
     "positions": 10,
     "sweep_dwell_s": 5.0,
     "motor": {
