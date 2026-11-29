@@ -46,6 +46,10 @@ def _clock_plot(title):
     return plot
 
 
+def _live_curve(plot, color, **options):
+    return plot.plot(pen=pg.mkPen(color, width=2), connect="finite", antialias=False, **options)
+
+
 class LiveCharts(QWidget):
     def __init__(self, controller, parent=None):
         super().__init__(parent)
@@ -95,10 +99,8 @@ class LiveCharts(QWidget):
     def _build_flow_plot(self):
         self.flow_plot = _clock_plot("Caudal")
         self.legend = self.flow_plot.addLegend(offset=(10, 10))
-        self.reference_curve = self.flow_plot.plot(
-            pen=pg.mkPen(REFERENCE_COLOR, width=2), name="YF-S401", connect="finite"
-        )
-        self.paddle_curve = self.flow_plot.plot(pen=pg.mkPen(PADDLE_COLOR, width=2), name="Paletas", connect="finite")
+        self.reference_curve = _live_curve(self.flow_plot, REFERENCE_COLOR, name="YF-S401")
+        self.paddle_curve = _live_curve(self.flow_plot, PADDLE_COLOR, name="Paletas")
         self.setpoint_line = pg.InfiniteLine(angle=0, pen=pg.mkPen(WARNING, width=1.5, style=Qt.PenStyle.DashLine))
         self.setpoint_line.setVisible(False)
         self.flow_plot.addItem(self.setpoint_line)
@@ -108,8 +110,8 @@ class LiveCharts(QWidget):
         self.signal_plot = _clock_plot("Receptor y umbral")
         self.signal_plot.setLabel("bottom", TIME_LABEL)
         self.signal_plot.setYRange(0, 1023)
-        self.beam_curve = self.signal_plot.plot(pen=pg.mkPen(BEAM_COLOR, width=2), connect="finite")
-        self.threshold_curve = self.signal_plot.plot(pen=pg.mkPen(THRESHOLD_COLOR, width=2), connect="finite")
+        self.beam_curve = _live_curve(self.signal_plot, BEAM_COLOR)
+        self.threshold_curve = _live_curve(self.signal_plot, THRESHOLD_COLOR)
         return self.signal_plot
 
     def show_setpoint(self, value):
