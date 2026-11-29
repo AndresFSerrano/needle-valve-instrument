@@ -12,7 +12,7 @@
   },
   "valve": {
     "actuator": "four_phase",
-    "turns": 2.5,
+    "turns": 2.6,
     "positions": 10,
     "sweep_dwell_s": 5.0,
     "motor": {
@@ -26,7 +26,8 @@
       "microsteps": 1,
       "step_interval_us": 2441,
       "inverted": false
-    }
+    },
+    "find_zero": false
   },
   "encoder": {
     "kind": "single_channel",
