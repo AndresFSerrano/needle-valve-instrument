@@ -28,7 +28,7 @@ from needle_valve_instrument.domain.settings import (
     RunPurpose,
     ValveSettings,
 )
-from needle_valve_instrument.domain.valve import homing_backoff_steps, steps_per_turn
+from needle_valve_instrument.domain.valve import end_zone_steps, homing_backoff_steps, steps_per_turn, travel_steps
 from needle_valve_instrument.infrastructure import serial_instrument_link
 from needle_valve_instrument.infrastructure.csv_session_recorder import CsvSessionRecorder
 from needle_valve_instrument.infrastructure.json_settings_store import JsonSettingsStore
@@ -141,6 +141,9 @@ def test_handshake_sends_configuration_and_becomes_ready():
     samples = link.poll()
     assert link.state is LinkState.READY
     assert [sample.t_ms for sample in samples] == [100]
+    travel = travel_steps(settings.valve)
+    assert connection.written[-1] == f"LIM {travel} {end_zone_steps(settings.valve)}\n"
+    assert end_zone_steps(settings.valve) == round(0.03 * travel)
     connection.incoming = b"0 1 2 3 4 0 1 0 0 0\r\n"
     assert [sample.t_ms for sample in link.poll()] == [200]
 

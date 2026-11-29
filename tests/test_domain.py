@@ -43,6 +43,8 @@ from needle_valve_instrument.domain.step_tuning import (
 from needle_valve_instrument.domain.units import TimeUnit, UnitSettings, VolumeUnit
 from needle_valve_instrument.domain.valve import (
     lost_turns,
+    opening_percent,
+    position_from_opening,
     position_to_steps,
     steps_per_turn,
     steps_to_position,
@@ -519,3 +521,9 @@ def test_control_settings_are_validated():
     assert validate_settings(replace(InstrumentSettings(), control=ControlSettings(tuning_step_percent=0))) == [
         SettingsIssue.INVALID_TUNING_STEP
     ]
+
+
+def test_opening_and_position_convert_both_ways():
+    valve = ValveSettings(turns=2.6, positions=10)
+    assert opening_percent(4.0, valve) == pytest.approx(40)
+    assert position_from_opening(55.0, valve) == pytest.approx(5.5)

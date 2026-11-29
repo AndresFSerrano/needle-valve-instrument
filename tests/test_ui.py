@@ -1,3 +1,4 @@
+import math
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -554,9 +555,46 @@ def test_opening_chart_is_optional_and_follows_the_valve(application):
     controller.set_position(controller.settings.valve.positions / 2)
     run_simulator(controller, 100)
     assert charts.opening[-1] == pytest.approx(50)
+    assert charts.requested[-1] == pytest.approx(50)
+    controller.stop_motion()
+    run_simulator(controller, 1)
+    assert math.isnan(charts.requested[-1])
     charts.opening_button.click()
     assert not charts.opening_plot.isVisibleTo(window)
     assert charts.opening_button.text() == "Ver apertura"
+    controller.shutdown()
+
+
+def test_paddles_without_calibration_go_to_the_rate_axis(application):
+    reference = ChannelCalibration(5.0, 0.1, (CalibrationRun(1, 10.0, 0, 300, 60.0),))
+    calibrations = FluidCalibrations(CalibrationSettings(reference=reference))
+    controller = controller_with(replace(simulated_settings(), calibrations=calibrations))
+    window = open_window(controller)
+    charts = window.live_charts
+    assert charts.flow_plot.getPlotItem().getAxis("right").isVisible()
+    assert charts.curve_on_rate_axis[charts.paddle_curve] is True
+    assert charts.curve_on_rate_axis[charts.reference_curve] is False
+    assert charts.flow_plot.getAxis("left").labelText == "mL/s"
+    assert charts.flow_plot.getAxis("left").autoSIPrefix is False
+    controller.connect_board()
+    run_simulator(controller, 40)
+    rates = controller.live_readings(controller.session.latest)
+    assert charts.paddle[-1] == pytest.approx(rates.paddle_hz)
+    controller.shutdown()
+
+
+def test_zero_button_sets_the_current_opening_as_zero(application):
+    controller = controller_with(simulated_settings())
+    window = open_window(controller)
+    controller.connect_board()
+    controller.set_position(controller.settings.valve.positions / 2)
+    run_simulator(controller, 100)
+    buttons = {button.text(): button for button in window.motor_panel.findChildren(QPushButton)}
+    buttons["Fijar aquí"].click()
+    run_simulator(controller, 2)
+    assert controller.session.valve_position == pytest.approx(0)
+    assert window.metrics.slip.isVisibleTo(window)
+    assert window.metrics.slip.value.text() == "0,00"
     controller.shutdown()
 
 
@@ -659,7 +697,7 @@ def test_units_from_settings_change_readings_tables_and_volume_entry(application
     controller.session.runs.append(FlowRun(1, 0, 2.0, 0, 300))
     controller.runs_changed.emit()
     table = window.runs_panel.table
-    assert table.horizontalHeaderItem(2).text() == "Volumen (gal)"
+    assert table.horizontalHeaderItem(2).text() == "Volumen\n(gal)"
     table.item(0, 2).setText("0,5")
     assert controller.session.runs[0].volume_ml == pytest.approx(1892.705892)
     controller.shutdown()
