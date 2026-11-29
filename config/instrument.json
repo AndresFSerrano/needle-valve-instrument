@@ -24,7 +24,7 @@
       ],
       "steps_per_revolution": 2048,
       "microsteps": 1,
-      "step_interval_us": 2441,
+      "step_interval_us": 4882,
       "inverted": false
     },
     "find_zero": false
