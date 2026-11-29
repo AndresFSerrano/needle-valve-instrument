@@ -29,6 +29,7 @@ from needle_valve_instrument.domain.settings import (
     ValveSettings,
 )
 from needle_valve_instrument.domain.valve import homing_backoff_steps, steps_per_turn
+from needle_valve_instrument.infrastructure import serial_instrument_link
 from needle_valve_instrument.infrastructure.csv_session_recorder import CsvSessionRecorder
 from needle_valve_instrument.infrastructure.json_settings_store import JsonSettingsStore
 from needle_valve_instrument.infrastructure.serial_instrument_link import (
@@ -81,7 +82,15 @@ def open_link(settings):
     connection = FakeSerial()
     link = SerialInstrumentLink(serial_factory=_factory(connection), clock=clock)
     link.open(settings)
+    connection.written.clear()
     return link, connection, clock
+
+
+def test_open_greets_the_board_after_a_blank_line():
+    connection = FakeSerial()
+    link = SerialInstrumentLink(serial_factory=_factory(connection), clock=Clock())
+    link.open(motor_settings())
+    assert connection.written == ["\nWHO?\n"]
 
 
 def _factory(connection):
@@ -140,7 +149,7 @@ def test_silent_board_reports_no_response():
     link, connection, clock = open_link(motor_settings())
     clock.now = 3.0
     link.poll()
-    assert connection.written == ["WHO?\n"]
+    assert connection.written == ["\nWHO?\n"]
     clock.now = 7.0
     link.poll()
     assert link.state is LinkState.NO_RESPONSE
@@ -447,3 +456,24 @@ def test_simulator_finds_zero_at_the_switch():
     samples = link.poll()
     assert samples[-1].homing is HomingState.FOUND
     assert samples[-1].valve_position == 0
+
+
+class _PortWatcher:
+    opened = []
+
+    def __init__(self, baudrate, timeout):
+        self.baudrate = baudrate
+        self.timeout = timeout
+        self.port = None
+        self.dtr = True
+
+    def open(self):
+        _PortWatcher.opened.append((self.port, self.baudrate, self.dtr))
+
+
+def test_board_is_opened_without_resetting_it(monkeypatch):
+    monkeypatch.setattr(serial_instrument_link.serial, "Serial", _PortWatcher)
+    _PortWatcher.opened = []
+    connection = serial_instrument_link.open_without_reset("COM3", 115200, 0)
+    assert _PortWatcher.opened == [("COM3", 115200, False)]
+    assert connection.timeout == 0
