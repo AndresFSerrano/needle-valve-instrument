@@ -8,11 +8,13 @@ from needle_valve_instrument.domain.sample import HomingState, Sample
 from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind, has_encoder, has_home_switch, has_valve
 from needle_valve_instrument.domain.valve import (
     closing_direction,
+    end_zone_steps,
     homing_backoff_steps,
     homing_steps,
     position_to_steps,
     stall_steps,
     steps_to_position,
+    travel_steps,
 )
 
 ACTUATOR_CODES = {ActuatorKind.NONE: 0, ActuatorKind.STEP_DIR: 1, ActuatorKind.FOUR_PHASE: 2}
@@ -49,6 +51,10 @@ def configuration_line(settings):
         closing_direction(settings.valve),
     ]
     return "CFG " + " ".join(str(value) for value in values)
+
+
+def limits_line(valve):
+    return f"LIM {travel_steps(valve)} {end_zone_steps(valve)}"
 
 
 def parse_sample_line(line, settings):
@@ -180,6 +186,8 @@ class SerialInstrumentLink(InstrumentLink):
             self._send(configuration_line(self.settings))
         elif line == READY_LINE:
             self._state = LinkState.READY
+            if has_valve(self.settings):
+                self._send(limits_line(self.settings.valve))
         else:
             return parse_sample_line(line, self.settings)
         return None

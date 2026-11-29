@@ -14,7 +14,8 @@ def set_valve_position(link, session, settings, position):
     return target
 
 
-def stop_valve(link):
+def stop_valve(link, session):
+    session.drop_request()
     if link is not None and link.supports_valve_motion:
         link.stop_valve()
 
