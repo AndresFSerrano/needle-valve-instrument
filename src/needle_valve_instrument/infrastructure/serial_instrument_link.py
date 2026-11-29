@@ -19,6 +19,7 @@ ACTUATOR_CODES = {ActuatorKind.NONE: 0, ActuatorKind.STEP_DIR: 1, ActuatorKind.F
 ENCODER_CODES = {EncoderKind.NONE: 0, EncoderKind.QUADRATURE: 1, EncoderKind.SINGLE_CHANNEL: 2}
 HELLO_PREFIX = "HELLO needle-valve-instrument"
 READY_LINE = "READY"
+GREETING_LINE = "\nWHO?"
 SAMPLE_PREFIX = "S "
 SAMPLE_FIELDS = 10
 SWITCH_PRESSED = 2
@@ -82,8 +83,16 @@ def parse_sample_line(line, settings):
     )
 
 
+def open_without_reset(port, baud, timeout):
+    connection = serial.Serial(baudrate=baud, timeout=timeout)
+    connection.port = port
+    connection.dtr = False
+    connection.open()
+    return connection
+
+
 class SerialInstrumentLink(InstrumentLink):
-    def __init__(self, serial_factory=serial.Serial, clock=time.monotonic):
+    def __init__(self, serial_factory=open_without_reset, clock=time.monotonic):
         self.serial_factory = serial_factory
         self.clock = clock
         self.connection = None
@@ -112,6 +121,7 @@ class SerialInstrumentLink(InstrumentLink):
             raise LinkError(settings.board.port) from error
         self.opened_at = self.clock()
         self._state = LinkState.CONNECTING
+        self._send(GREETING_LINE)
 
     def close(self):
         if self.connection is not None:
@@ -180,7 +190,7 @@ class SerialInstrumentLink(InstrumentLink):
         elapsed = self.clock() - self.opened_at
         if elapsed > HANDSHAKE_RETRY_S and not self.retried:
             self.retried = True
-            self._send("WHO?")
+            self._send(GREETING_LINE)
         if elapsed > HANDSHAKE_TIMEOUT_S:
             self._state = LinkState.NO_RESPONSE
 
