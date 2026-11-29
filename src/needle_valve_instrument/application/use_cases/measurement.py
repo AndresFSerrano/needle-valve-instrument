@@ -1,21 +1,8 @@
-from dataclasses import dataclass
-
+from needle_valve_instrument.application.dto.live_readings import LiveReadings
 from needle_valve_instrument.domain.flow_rate import flow_ml_s
 from needle_valve_instrument.domain.sensor_comparison import relative_difference
 from needle_valve_instrument.domain.settings import FlowChannel
 from needle_valve_instrument.domain.valve import encoder_turns, lost_turns, steps_to_turns
-
-
-@dataclass(frozen=True)
-class LiveReadings:
-    reference_hz: float
-    paddle_hz: float
-    reference_ml_s: float | None
-    paddle_ml_s: float | None
-    difference_percent: float | None
-    motor_turns: float | None
-    encoder_turns: float | None
-    lost_turns: float | None
 
 
 def live_readings(update, settings):
