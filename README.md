@@ -46,7 +46,7 @@ El recorrido de *n*max vueltas se divide en *p*max posiciones. La posición *p* 
 
 ![u = 100 p sobre p máximo; n = n máximo sobre p máximo por p; s = n por pasos por vuelta](docs/formulas/valvula.png)
 
-El cero es la posición con la aguja en el asiento, y la aplicación lo busca al conectar con la placa. Con encoder, primero abre un cuarto de vuelta con fuerza normal, para que el encoder cuente aunque la válvula ya esté cerrada. Luego el motor cierra la válvula con una sola bobina encendida, con menos fuerza, para que al tocar el asiento patine en vez de apretar la aguja. Cierra hasta que da *s*cero pasos sin que el encoder, de *c* cuentas por vuelta, cuente ninguna, porque la aguja tocó el asiento y el eje dejó de girar. El cero solo se acepta si el encoder contó al menos una vez durante el cierre; si no contó, no hay forma de saber que la aguja llegó al asiento. Si está marcado el final de carrera, cierra hasta que el interruptor se cierra. Si da *s*max pasos sin encontrar el cero, vuelve a donde empezó sin fijarlo. **Buscar el cero al conectar**, en Configuración, apaga la búsqueda; entonces el 0 % es la posición de la válvula al conectar:
+El cero es la posición con la aguja en el asiento, y la aplicación lo busca al conectar con la placa. Con encoder, primero abre un cuarto de vuelta con fuerza normal, para que el encoder cuente aunque la válvula ya esté cerrada. Luego el motor cierra la válvula con una sola bobina encendida, con menos fuerza, para que al tocar el asiento patine en vez de apretar la aguja. Cierra hasta que da *s*cero pasos sin que el encoder, de *c* cuentas por vuelta, cuente ninguna, porque la aguja tocó el asiento y el eje dejó de girar. El cero solo se acepta si el encoder contó al menos una vez durante el cierre; si no contó, no hay forma de saber que la aguja llegó al asiento. Si está marcado el final de carrera, cierra hasta que el interruptor se cierra. Si da *s*max pasos sin encontrar el cero, vuelve a donde empezó sin fijarlo. **Buscar el cero al conectar**, en Configuración, apaga la búsqueda; entonces el 0 % es la posición de la válvula al encender la placa o la que fije `ZER`. La aplicación abre el puerto sin reiniciar el Arduino, así que la posición se conserva al desconectar y volver a conectar:
 
 ![pasos sin cuentas = 1,5 pasos por vuelta sobre c; pasos máximos = 1,2 n máximo por pasos por vuelta](docs/formulas/cero.png)
 
@@ -110,7 +110,7 @@ Cada toma genera tres archivos: `muestras_<fecha>.csv`, `corridas_<fecha>.csv`, 
 
 ## Protocolo serie
 
-Texto a 115200 baudios, una orden por línea.
+Texto a 115200 baudios, una orden por línea. Al abrir el puerto la aplicación manda una línea vacía antes de `WHO?`, porque la placa puede recibir un carácter suelto en ese momento.
 
 | Orden | Efecto |
 |---|---|
