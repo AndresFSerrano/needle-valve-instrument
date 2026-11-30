@@ -356,7 +356,8 @@ def calibrated_settings(control=None):
 
 def session_at(position, flow_ml_s=0.0, t_ms=1000):
     current = session()
-    current.ingest(Sample(0, 500, 400, 0, 0, position, False))
+    for elapsed_ms in range(0, t_ms, 100):
+        current.ingest(Sample(elapsed_ms, 500, 400, 0, round(flow_ml_s * 5.0 * elapsed_ms / 1000), position, False))
     current.ingest(Sample(t_ms, 500, 400, 0, round(flow_ml_s * 5.0 * t_ms / 1000), position, True))
     return current
 

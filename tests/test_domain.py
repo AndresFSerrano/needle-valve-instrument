@@ -92,6 +92,35 @@ def test_rate_estimator_uses_window():
     assert rates.reference_hz == pytest.approx(50)
 
 
+def test_rate_estimator_times_pulses_instead_of_counting_them():
+    estimator = PulseRateEstimator(window_ms=1000)
+    period_ms = 59
+    readings = []
+    for t_ms in range(0, 5000, 10):
+        rates = estimator.update(sample(t_ms, t_ms // period_ms))
+        if t_ms >= 1500:
+            readings.append(rates.reference_hz)
+    assert max(readings) == pytest.approx(1000 / period_ms, rel=0.02)
+    assert min(readings) == pytest.approx(1000 / period_ms, rel=0.02)
+
+
+def test_rate_estimator_falls_to_zero_when_pulses_stop():
+    estimator = PulseRateEstimator(window_ms=1000)
+    for t_ms in range(0, 2000, 10):
+        estimator.update(sample(t_ms, t_ms // 50))
+    assert estimator.update(sample(2000, 40)).reference_hz == pytest.approx(20)
+    assert estimator.update(sample(2200, 40)).reference_hz == pytest.approx(10)
+    assert estimator.update(sample(2500, 40)).reference_hz < 5
+    assert estimator.update(sample(4100, 40)).reference_hz == 0
+
+
+def test_rate_estimator_ignores_pulses_counted_before_it_started():
+    estimator = PulseRateEstimator(window_ms=1000)
+    assert estimator.update(sample(0, 5000)).reference_hz == 0
+    assert estimator.update(sample(50, 5001)).reference_hz == 0
+    assert estimator.update(sample(100, 5002)).reference_hz == pytest.approx(20)
+
+
 def test_fit_recovers_slope_with_uncertainty():
     fit = fit_pulses_per_ml([(10, 55), (20, 111), (40, 219)], volume_resolution_ml=0.1)
     assert fit.pulses_per_ml == pytest.approx(5.5, abs=0.05)
