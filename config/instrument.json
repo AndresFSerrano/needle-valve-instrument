@@ -245,7 +245,8 @@
   "blower": {
     "connected": true,
     "pwm_pin": 6,
-    "knob_channel": 2
+    "knob_channel": 2,
+    "knob_inverted": true
   },
   "front_panel": {
     "display_connected": true,

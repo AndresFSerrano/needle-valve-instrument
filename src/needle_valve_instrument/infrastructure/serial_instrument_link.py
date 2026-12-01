@@ -79,6 +79,7 @@ def extras_line(settings):
         panel.close_pin if buttons else ABSENT,
         1 if panel.display_connected else 0,
         round(steps_per_position(settings.valve)) if has_valve(settings) else 0,
+        1 if blower.connected and blower.knob_inverted else 0,
     ]
     return "EXT " + " ".join(str(value) for value in values)
 

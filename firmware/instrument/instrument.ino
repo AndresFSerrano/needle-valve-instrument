@@ -43,6 +43,7 @@ int knobChannel = -1;
 int openButtonPin = -1;
 int closeButtonPin = -1;
 bool displayWanted = false;
+bool knobInverted = false;
 long stepsPerPosition = 0;
 int blowerDuty = -1;
 long knobFiltered = -1;
@@ -253,10 +254,14 @@ void configureDisplay(bool wanted) {
 
 bool handleExtras() {
   int hall, blower, knob, openPin, closePin, lcd;
+  int inverted = 0;
   long steps;
-  if (sscanf(line, "EXT %d %d %d %d %d %d %ld", &hall, &blower, &knob, &openPin, &closePin, &lcd, &steps) != 7) {
+  if (sscanf(line, "EXT %d %d %d %d %d %d %ld %d", &hall, &blower, &knob, &openPin, &closePin, &lcd, &steps,
+             &inverted) < 7) {
     return false;
   }
+  knobInverted = inverted == 1;
+  knobFiltered = -1;
   configureHall(hall);
   configureBlower(blower, knob);
   configureButton(openButton, openPin);
@@ -526,6 +531,9 @@ void driveBlower(unsigned long now) {
   reading = (reading << KNOB_SCALE_BITS) / KNOB_READINGS;
   knobFiltered = knobFiltered < 0 ? reading : knobFiltered + (reading - knobFiltered) / KNOB_SMOOTHING;
   int duty = constrain((knobFiltered >> KNOB_SCALE_BITS) >> 2, 0, 255);
+  if (knobInverted) {
+    duty = 255 - duty;
+  }
   bool atEnd = duty == 0 || duty == 255;
   if (blowerDuty < 0 || abs(duty - blowerDuty) >= KNOB_DEADBAND || (atEnd && duty != blowerDuty)) {
     blowerDuty = duty;

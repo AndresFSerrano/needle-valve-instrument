@@ -190,6 +190,7 @@ class BlowerSettings:
     connected: bool = False
     pwm_pin: int = 6
     knob_channel: int = 2
+    knob_inverted: bool = False
 
 
 @dataclass(frozen=True)

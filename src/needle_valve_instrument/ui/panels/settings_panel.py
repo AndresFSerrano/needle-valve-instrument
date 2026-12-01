@@ -204,6 +204,8 @@ class SettingsPanel(QWidget):
         self.close_pin = PinSpinBox(69, 14)
         form.addRow("Pin PWM del soplador", self.blower_pin)
         form.addRow("Potenciómetro", self.knob_channel)
+        self.knob_inverted = QCheckBox("Invertir potenciómetro")
+        form.addRow("", self.knob_inverted)
         form.addRow("Botón de abrir", self.open_pin)
         form.addRow("Botón de cerrar", self.close_pin)
         return group
@@ -377,6 +379,7 @@ class SettingsPanel(QWidget):
         self.blower_connected.setChecked(settings.blower.connected)
         self.blower_pin.setValue(settings.blower.pwm_pin)
         self.knob_channel.setValue(settings.blower.knob_channel)
+        self.knob_inverted.setChecked(settings.blower.knob_inverted)
         panel = settings.front_panel
         self.buttons_connected.setChecked(panel.buttons_connected)
         self.display_connected.setChecked(panel.display_connected)
@@ -423,7 +426,7 @@ class SettingsPanel(QWidget):
         self.buttons_connected.setVisible(valve)
         blower = self.blower_connected.isChecked()
         buttons = valve and self.buttons_connected.isChecked()
-        for row in (self.blower_pin, self.knob_channel):
+        for row in (self.blower_pin, self.knob_channel, self.knob_inverted):
             self.front_form.setRowVisible(row, blower)
         for row in (self.open_pin, self.close_pin):
             self.front_form.setRowVisible(row, buttons)
@@ -476,7 +479,12 @@ class SettingsPanel(QWidget):
             self.hall_pin.value(),
             self.hall_connected.isChecked(),
         )
-        blower = BlowerSettings(self.blower_connected.isChecked(), self.blower_pin.value(), self.knob_channel.value())
+        blower = BlowerSettings(
+            self.blower_connected.isChecked(),
+            self.blower_pin.value(),
+            self.knob_channel.value(),
+            self.knob_inverted.isChecked(),
+        )
         front_panel = FrontPanelSettings(
             self.display_connected.isChecked(),
             valve_connected and self.buttons_connected.isChecked(),
