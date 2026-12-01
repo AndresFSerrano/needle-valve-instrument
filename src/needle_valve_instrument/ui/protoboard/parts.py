@@ -793,7 +793,7 @@ def draw_blower_supply(painter):
     painter.setBrush(_vertical_gradient(rect, "#3b3f45", "#1c1e22"))
     painter.drawRoundedRect(rect, 6, 6)
     label = QRectF(rect.left(), rect.top() + 48, rect.width(), 28)
-    _text(painter, label, "Fuente 24 V", 13, "#ffffff", bold=True)
+    _text(painter, label, "Fuente 12 V", 13, "#ffffff", bold=True)
     for name, point in BLOWER_SUPPLY_TERMINALS.items():
         color = RED if name == "+" else "#111214"
         painter.setPen(QPen(QColor("#b8bec6"), 1.4))
