@@ -52,7 +52,7 @@
     "display_connected": false,
     "valve_knob_connected": true,
     "valve_knob_channel": 5,
-    "valve_knob_inverted": false
+    "valve_knob_inverted": true
   },
   "measurement": {
     "run_channel": "reference",
