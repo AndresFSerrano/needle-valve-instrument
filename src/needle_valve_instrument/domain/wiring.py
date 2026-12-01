@@ -297,7 +297,7 @@ KNOB_PINS = (Hole("f", 16), Hole("f", 17), Hole("f", 18))
 FILTER_INPUT = Hole("a", 9)
 FILTER_OUTPUT = Hole("e", 7)
 BLOWER_COMPONENTS = (
-    Component(ComponentKind.POTENTIOMETER, "Potenciómetro 1 kΩ", KNOB_PINS),
+    Component(ComponentKind.POTENTIOMETER, "Potenciómetro 10 kΩ", KNOB_PINS),
     Component(ComponentKind.RESISTOR_10K, "10 kΩ", (Hole("c", 9), Hole("c", 7))),
     Component(ComponentKind.CAPACITOR, "10 µF", (Hole("b", 7), Rail("bottom", "-", 7))),
 )

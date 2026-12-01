@@ -589,7 +589,7 @@ def draw_potentiometer(painter):
     painter.setPen(QPen(QColor(MARKER), 2))
     painter.drawLine(knob, QPointF(knob.x(), knob.y() - 9))
     label = QRectF(rect.left() + 2, rect.top(), rect.width() - 28, rect.height())
-    _text(painter, label, "1 k", 11, "#ffffff", bold=True)
+    _text(painter, label, "10 k", 11, "#ffffff", bold=True)
 
 
 def draw_filter(painter):
