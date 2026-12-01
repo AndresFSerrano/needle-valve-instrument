@@ -23,21 +23,24 @@ from needle_valve_instrument.domain.settings import (
     BOARD_PROFILES,
     SIMULATOR_PORT,
     ActuatorKind,
+    BlowerSettings,
     BoardSettings,
     ControlMethod,
     EncoderKind,
     EncoderSettings,
     FlowChannel,
+    FrontPanelSettings,
     HomeSwitchSettings,
     MeasurementSettings,
     MotorSettings,
     PinSettings,
     StorageSettings,
     ValveSettings,
+    board_profile,
 )
 from needle_valve_instrument.domain.units import UnitSettings
 from needle_valve_instrument.ui.formatting import TIME_UNIT_NAMES, VOLUME_UNIT_NAMES
-from needle_valve_instrument.ui.widgets import ChannelSelector, scroll_wheel_past_inputs
+from needle_valve_instrument.ui.widgets import ChannelSelector, PinSpinBox, scroll_wheel_past_inputs
 
 ACTUATOR_NAMES = {
     ActuatorKind.FOUR_PHASE: "Motor de paso · 4 fases",
@@ -101,6 +104,8 @@ class SettingsPanel(QWidget):
         layout.addWidget(self._build_board_group())
         layout.addWidget(self._build_parts_group())
         layout.addWidget(self._build_sensor_group())
+        self.front_group = self._build_front_group()
+        layout.addWidget(self.front_group)
         self.valve_group = self._build_valve_group()
         layout.addWidget(self.valve_group)
         self.encoder_group = self._build_encoder_group()
@@ -150,10 +155,23 @@ class SettingsPanel(QWidget):
         reference.setChecked(True)
         reference.setEnabled(False)
         self.paddle_connected = QCheckBox("Sensor de paletas")
+        self.hall_connected = QCheckBox("YF-S201")
         self.valve_connected = QCheckBox("Motor y válvula")
         self.encoder_connected = QCheckBox("Encoder")
         self.home_switch_connected = QCheckBox("Final de carrera")
-        checks = (self.paddle_connected, self.valve_connected, self.encoder_connected, self.home_switch_connected)
+        self.buttons_connected = QCheckBox("Botones de la válvula")
+        self.blower_connected = QCheckBox("Soplador")
+        self.display_connected = QCheckBox("Pantalla 16x2 I2C")
+        checks = (
+            self.paddle_connected,
+            self.hall_connected,
+            self.valve_connected,
+            self.encoder_connected,
+            self.home_switch_connected,
+            self.buttons_connected,
+            self.blower_connected,
+            self.display_connected,
+        )
         for check in (reference, *checks):
             column.addWidget(check)
         for check in checks:
@@ -172,8 +190,25 @@ class SettingsPanel(QWidget):
         self.threshold_channel.setPrefix("A")
         form.addRow("Pin de las paletas", self.paddle_pin)
         form.addRow("Pin del YF-S401", self.reference_pin)
+        self.hall_pin = PinSpinBox(69, 14)
+        form.addRow("Pin del YF-S201", self.hall_pin)
         form.addRow("Receptor infrarrojo", self.beam_channel)
         form.addRow("Trimmer", self.threshold_channel)
+        return group
+
+    def _build_front_group(self):
+        group = QGroupBox("Soplador y botones")
+        form = QFormLayout(group)
+        self.front_form = form
+        self.blower_pin = _int_spin(0, 53)
+        self.knob_channel = _int_spin(0, 15)
+        self.knob_channel.setPrefix("A")
+        self.open_pin = PinSpinBox(69, 14)
+        self.close_pin = PinSpinBox(69, 14)
+        form.addRow("Pin PWM del soplador", self.blower_pin)
+        form.addRow("Potenciómetro", self.knob_channel)
+        form.addRow("Botón de abrir", self.open_pin)
+        form.addRow("Botón de cerrar", self.close_pin)
         return group
 
     def _build_valve_group(self):
@@ -341,6 +376,19 @@ class SettingsPanel(QWidget):
         self.encoder_a.setValue(encoder.pin_a)
         self.encoder_b.setValue(encoder.pin_b)
         self.encoder_counts.setValue(encoder.counts_per_turn)
+        analog_base = board_profile(settings.board.fqbn).analog_base
+        for spin in (self.hall_pin, self.open_pin, self.close_pin):
+            spin.set_analog_base(analog_base)
+        self.hall_connected.setChecked(settings.pins.hall_connected)
+        self.hall_pin.setValue(settings.pins.hall)
+        self.blower_connected.setChecked(settings.blower.connected)
+        self.blower_pin.setValue(settings.blower.pwm_pin)
+        self.knob_channel.setValue(settings.blower.knob_channel)
+        panel = settings.front_panel
+        self.buttons_connected.setChecked(panel.buttons_connected)
+        self.display_connected.setChecked(panel.display_connected)
+        self.open_pin.setValue(panel.open_pin)
+        self.close_pin.setValue(panel.close_pin)
         self.encoder_inverted.setChecked(encoder.inverted)
         measurement = settings.measurement
         self.run_channel.select(measurement.run_channel)
@@ -373,6 +421,7 @@ class SettingsPanel(QWidget):
         for row in (self.paddle_pin, self.beam_channel, self.threshold_channel):
             self.sensor_form.setRowVisible(row, paddle)
         self.measurement_form.setRowVisible(self.run_channel, paddle)
+        self.sensor_form.setRowVisible(self.hall_pin, self.hall_connected.isChecked())
         valve = self.valve_connected.isChecked()
         self.valve_group.setVisible(valve)
         self.control_group.setVisible(valve)
@@ -380,6 +429,14 @@ class SettingsPanel(QWidget):
         self.encoder_group.setVisible(valve and self.encoder_connected.isChecked())
         self.home_switch_connected.setVisible(valve)
         self.valve_form.setRowVisible(self.home_switch_pin, self.home_switch_connected.isChecked())
+        self.buttons_connected.setVisible(valve)
+        blower = self.blower_connected.isChecked()
+        buttons = valve and self.buttons_connected.isChecked()
+        for row in (self.blower_pin, self.knob_channel):
+            self.front_form.setRowVisible(row, blower)
+        for row in (self.open_pin, self.close_pin):
+            self.front_form.setRowVisible(row, buttons)
+        self.front_group.setVisible(blower or buttons)
 
     def refresh_ports(self):
         current = self.port.currentText()
@@ -425,6 +482,15 @@ class SettingsPanel(QWidget):
             self.beam_channel.value(),
             self.threshold_channel.value(),
             paddle,
+            self.hall_pin.value(),
+            self.hall_connected.isChecked(),
+        )
+        blower = BlowerSettings(self.blower_connected.isChecked(), self.blower_pin.value(), self.knob_channel.value())
+        front_panel = FrontPanelSettings(
+            self.display_connected.isChecked(),
+            valve_connected and self.buttons_connected.isChecked(),
+            self.open_pin.value(),
+            self.close_pin.value(),
         )
         motor = MotorSettings(
             tuple(spin.value() for spin in self.motor_pins),
@@ -476,6 +542,8 @@ class SettingsPanel(QWidget):
             valve=valve,
             encoder=encoder,
             home_switch=home_switch,
+            blower=blower,
+            front_panel=front_panel,
             measurement=measurement,
             control=control,
             storage=storage,

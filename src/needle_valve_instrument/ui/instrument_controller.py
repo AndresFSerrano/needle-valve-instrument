@@ -332,6 +332,7 @@ class InstrumentController(QObject):
         self.settings = change_fluid(self.store, self.settings, fluid)
         self.session.set_fluid(fluid)
         self._restart_control()
+        self._send_calibration()
         self.settings_changed.emit(self.settings)
         self.runs_changed.emit()
 
@@ -419,7 +420,12 @@ class InstrumentController(QObject):
             return
         runs = calibration_source_runs(self.session, self.settings)
         self.settings = save_calibration(self.store, self.settings, channel, fit, runs)
+        self._send_calibration()
         self.settings_changed.emit(self.settings)
+
+    def _send_calibration(self):
+        if self.link is not None:
+            self.link.update_calibration(self.settings)
 
     def valve_curve(self, channel):
         return characterize_valve(self.session, self.settings, channel)

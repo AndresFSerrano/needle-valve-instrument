@@ -1,4 +1,5 @@
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
+from PySide6.QtGui import QValidator
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
@@ -6,6 +7,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHeaderView,
     QLabel,
+    QSpinBox,
     QTableWidget,
     QVBoxLayout,
 )
@@ -90,3 +92,40 @@ def data_table(headers):
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft)
     return table
+
+
+ANALOG_PREFIX = "A"
+
+
+class PinSpinBox(QSpinBox):
+    def __init__(self, maximum, analog_base, parent=None):
+        super().__init__(parent)
+        self.analog_base = analog_base
+        self.setRange(0, maximum)
+
+    def set_analog_base(self, analog_base):
+        self.analog_base = analog_base
+        self.setValue(self.value())
+        self.lineEdit().setText(self.textFromValue(self.value()))
+
+    def textFromValue(self, value):
+        if value >= self.analog_base:
+            return f"{ANALOG_PREFIX}{value - self.analog_base}"
+        return str(value)
+
+    def valueFromText(self, text):
+        text = text.strip().upper()
+        if text.startswith(ANALOG_PREFIX):
+            return self.analog_base + int(text[1:] or 0)
+        return int(text or 0)
+
+    def validate(self, text, position):
+        cleaned = text.strip().upper()
+        digits = cleaned[1:] if cleaned.startswith(ANALOG_PREFIX) else cleaned
+        if not digits:
+            return QValidator.State.Intermediate, text, position
+        if not digits.isdigit():
+            return QValidator.State.Invalid, text, position
+        if self.minimum() <= self.valueFromText(cleaned) <= self.maximum():
+            return QValidator.State.Acceptable, text, position
+        return QValidator.State.Intermediate, text, position

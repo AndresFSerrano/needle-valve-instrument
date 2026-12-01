@@ -17,6 +17,8 @@ class MetricsStrip(QWidget):
         self.controller = controller
         self.reference = MetricCard("YF-S401")
         self.paddle = MetricCard("Paletas")
+        self.hall = MetricCard("YF-S201")
+        self.blower = MetricCard("Soplador")
         self.difference = MetricCard("Diferencia")
         self.position = MetricCard("Apertura")
         self.motor = MetricCard("Motor")
@@ -28,11 +30,13 @@ class MetricsStrip(QWidget):
         self.cards = (
             self.reference,
             self.paddle,
+            self.hall,
             self.difference,
             self.position,
             self.motor,
             self.encoder,
             self.home_switch,
+            self.blower,
         )
         for card in self.cards:
             layout.addWidget(card, 1)
@@ -44,6 +48,8 @@ class MetricsStrip(QWidget):
         paddle = settings.pins.paddle_connected
         for card in (self.paddle, self.difference):
             card.setVisible(paddle)
+        self.hall.setVisible(settings.pins.hall_connected)
+        self.blower.setVisible(settings.blower.connected)
         valve = has_valve(settings)
         self.position.setVisible(valve)
         self.motor.setVisible(valve)
@@ -61,6 +67,8 @@ class MetricsStrip(QWidget):
         paddle = calibration.for_channel(FlowChannel.PADDLE)
         self.reference.show_value(*flow_text(readings.reference_hz, reference, units))
         self.paddle.show_value(*flow_text(readings.paddle_hz, paddle, units))
+        self.hall.show_value(*flow_text(readings.hall_hz, None, units))
+        self.blower.show_value(_optional(readings.blower_percent, 0), "%")
         self.difference.show_value(_optional(readings.difference_percent, 1), "%")
         self.position.show_value(
             opening_text(self.controller.session.valve_position, settings.valve, update.sample.homing)
