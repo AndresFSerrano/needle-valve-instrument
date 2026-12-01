@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-from needle_valve_instrument.domain.settings import FlowChannel, has_encoder, has_home_switch, has_valve
+from needle_valve_instrument.domain.settings import FlowChannel, has_encoder, has_valve
 from needle_valve_instrument.ui.formatting import decimal, flow_text, opening_text
 from needle_valve_instrument.ui.widgets import MetricCard
 
@@ -23,7 +23,6 @@ class MetricsStrip(QWidget):
         self.position = MetricCard("Apertura")
         self.motor = MetricCard("Motor")
         self.encoder = MetricCard("Encoder")
-        self.home_switch = MetricCard("Final de carrera")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
@@ -35,7 +34,6 @@ class MetricsStrip(QWidget):
             self.position,
             self.motor,
             self.encoder,
-            self.home_switch,
             self.blower,
         )
         for card in self.cards:
@@ -55,8 +53,6 @@ class MetricsStrip(QWidget):
         self.motor.setVisible(valve)
         encoder = has_encoder(settings)
         self.encoder.setVisible(encoder)
-        self.home_switch.setVisible(has_home_switch(settings))
-        self.home_switch.show_value(EMPTY)
 
     def show_update(self, update):
         settings = self.controller.settings
@@ -75,10 +71,3 @@ class MetricsStrip(QWidget):
         )
         self.motor.show_value(_optional(readings.motor_turns), "vueltas")
         self.encoder.show_value(_optional(readings.encoder_turns), "vueltas")
-        self._show_switch(update.sample)
-
-    def _show_switch(self, sample):
-        if sample.switch_pressed is None:
-            return
-        value = "Cerrado" if sample.switch_pressed else "Abierto"
-        self.home_switch.show_value(value)

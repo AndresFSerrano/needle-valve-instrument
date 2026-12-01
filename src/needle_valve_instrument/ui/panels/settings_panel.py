@@ -30,7 +30,6 @@ from needle_valve_instrument.domain.settings import (
     EncoderSettings,
     FlowChannel,
     FrontPanelSettings,
-    HomeSwitchSettings,
     MeasurementSettings,
     MotorSettings,
     PinSettings,
@@ -158,7 +157,6 @@ class SettingsPanel(QWidget):
         self.hall_connected = QCheckBox("YF-S201")
         self.valve_connected = QCheckBox("Motor y válvula")
         self.encoder_connected = QCheckBox("Encoder")
-        self.home_switch_connected = QCheckBox("Final de carrera")
         self.buttons_connected = QCheckBox("Botones de la válvula")
         self.blower_connected = QCheckBox("Soplador")
         self.display_connected = QCheckBox("Pantalla 16x2 I2C")
@@ -167,7 +165,6 @@ class SettingsPanel(QWidget):
             self.hall_connected,
             self.valve_connected,
             self.encoder_connected,
-            self.home_switch_connected,
             self.buttons_connected,
             self.blower_connected,
             self.display_connected,
@@ -242,8 +239,6 @@ class SettingsPanel(QWidget):
         self.motor_pin_labels = [QLabel() for _ in range(4)]
         for label, spin in zip(self.motor_pin_labels, self.motor_pins, strict=True):
             form.addRow(label, spin)
-        self.home_switch_pin = _int_spin(0, 53)
-        form.addRow("Pin del final de carrera", self.home_switch_pin)
         self.valve_form = form
         return group
 
@@ -359,8 +354,6 @@ class SettingsPanel(QWidget):
         valve = settings.valve
         self.valve_connected.setChecked(valve.actuator is not ActuatorKind.NONE)
         self.encoder_connected.setChecked(settings.encoder.kind is not EncoderKind.NONE)
-        self.home_switch_connected.setChecked(settings.home_switch.connected)
-        self.home_switch_pin.setValue(settings.home_switch.pin)
         self._select(self.actuator, valve.actuator)
         self.turns.setValue(valve.turns)
         self.positions.setValue(valve.positions)
@@ -427,8 +420,6 @@ class SettingsPanel(QWidget):
         self.control_group.setVisible(valve)
         self.encoder_connected.setVisible(valve)
         self.encoder_group.setVisible(valve and self.encoder_connected.isChecked())
-        self.home_switch_connected.setVisible(valve)
-        self.valve_form.setRowVisible(self.home_switch_pin, self.home_switch_connected.isChecked())
         self.buttons_connected.setVisible(valve)
         blower = self.blower_connected.isChecked()
         buttons = valve and self.buttons_connected.isChecked()
@@ -514,10 +505,7 @@ class SettingsPanel(QWidget):
             self.encoder_counts.value(),
             self.encoder_inverted.isChecked(),
         )
-        home_switch = HomeSwitchSettings(
-            valve_connected and self.home_switch_connected.isChecked(),
-            self.home_switch_pin.value(),
-        )
+        home_switch = replace(current.home_switch, connected=False)
         measurement = MeasurementSettings(
             self.run_channel.channel() if paddle else FlowChannel.REFERENCE,
             self.run_quiet.value(),
