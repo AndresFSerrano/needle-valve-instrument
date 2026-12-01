@@ -11,6 +11,8 @@ TICK_MS = 100
 MAXIMUM_FLOW_ML_S = 25.0
 PADDLE_PULSES_PER_ML = 2.3
 REFERENCE_PULSES_PER_ML = 5.5
+HALL_PULSES_PER_ML = 0.45
+BLOWER_PERCENT = 60.0
 POSITIONS_PER_SECOND = 1.5
 FLOW_TIME_CONSTANT_S = 2.0
 FLOW_DEAD_TIME_S = 0.5
@@ -29,6 +31,7 @@ class SimulatedInstrumentLink(InstrumentLink):
         self.next_t_ms = 0
         self.paddle = 0.0
         self.reference = 0.0
+        self.hall = 0.0
         self.position = 0.0
         self.target = 0.0
         self.step_interval_us = 0
@@ -71,6 +74,7 @@ class SimulatedInstrumentLink(InstrumentLink):
     def reset_counters(self):
         self.paddle = 0.0
         self.reference = 0.0
+        self.hall = 0.0
 
     def move_valve(self, position):
         self._cancel_homing()
@@ -125,11 +129,16 @@ class SimulatedInstrumentLink(InstrumentLink):
         previous_paddle = int(self.paddle)
         self.paddle += flow * PADDLE_PULSES_PER_ML * TICK_MS / 1000
         self.reference += flow * REFERENCE_PULSES_PER_ML * TICK_MS / 1000
+        self.hall += flow * HALL_PULSES_PER_ML * TICK_MS / 1000
+        hall = int(self.hall) if self.settings.pins.hall_connected else 0
+        blower = BLOWER_PERCENT if self.settings.blower.connected else None
         blocked = int(self.paddle) != previous_paddle
         beam = BEAM_BLOCKED if blocked else BEAM_FREE
         beam += self.random.randint(-6, 6)
         if not has_valve(self.settings):
-            return Sample(t_ms, beam, THRESHOLD, int(self.paddle), int(self.reference))
+            return Sample(
+                t_ms, beam, THRESHOLD, int(self.paddle), int(self.reference), hall_pulses=hall, blower_percent=blower
+            )
         return Sample(
             t_ms,
             beam,
@@ -142,6 +151,8 @@ class SimulatedInstrumentLink(InstrumentLink):
             self._encoder_counts(),
             self._switch_pressed() if has_home_switch(self.settings) else None,
             self.homing,
+            hall,
+            blower,
         )
 
     def _encoder_counts(self):

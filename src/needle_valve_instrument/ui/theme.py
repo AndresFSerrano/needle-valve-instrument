@@ -14,6 +14,8 @@ DANGER = "#e06666"
 PADDLE_COLOR = "#2fb8a6"
 REFERENCE_COLOR = "#e6a93c"
 OPENING_COLOR = "#9d8df1"
+HALL_COLOR = "#5aa9e6"
+BLOWER_COLOR = "#e07fb0"
 
 STYLE_SHEET = f"""
 QWidget {{ background: {BACKGROUND}; color: {TEXT}; font-size: 13px; }}
