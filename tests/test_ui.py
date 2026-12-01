@@ -779,3 +779,11 @@ def test_opening_text_marks_failed_zero_search():
 
 def test_start_opening_text_shows_percent():
     assert start_opening_text(1.6, ValveSettings()) == "Al iniciar: 16 %"
+
+
+def test_bench_turns_the_knob_with_the_blower_reading():
+    settings = InstrumentSettings()
+    sample = replace(bench_sample(None, None), blower_percent=75.0)
+    assert advance_bench(BenchState(), sample, settings).knob_percent == 75.0
+    inverted = replace(settings, blower=replace(settings.blower, knob_inverted=True))
+    assert advance_bench(BenchState(), sample, inverted).knob_percent == 25.0

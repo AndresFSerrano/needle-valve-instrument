@@ -572,7 +572,16 @@ def draw_hall_sensor(painter, angle=0.0):
     _text(painter, QRectF(center.x() - 60, center.y() + 54, 120, 20), "YF-S201", 14, INK, bold=True)
 
 
-def draw_potentiometer(painter):
+KNOB_SWEEP_DEGREES = 270.0
+
+
+def _knob_tip(knob, percent, length):
+    degrees = -KNOB_SWEEP_DEGREES / 2 + KNOB_SWEEP_DEGREES * (percent or 0.0) / 100
+    radians = math.radians(degrees)
+    return QPointF(knob.x() + length * math.sin(radians), knob.y() - length * math.cos(radians))
+
+
+def draw_potentiometer(painter, percent=None):
     left = column_x(16)
     right = column_x(18)
     for x in (left, column_x(17), right):
@@ -587,9 +596,13 @@ def draw_potentiometer(painter):
     painter.setBrush(QColor(METAL))
     painter.drawEllipse(knob, 10, 10)
     painter.setPen(QPen(QColor(MARKER), 2))
-    painter.drawLine(knob, QPointF(knob.x(), knob.y() - 9))
+    tip = QPointF(knob.x(), knob.y() - 9) if percent is None else _knob_tip(knob, percent, 9)
+    painter.drawLine(knob, tip)
     label = QRectF(rect.left() + 2, rect.top(), rect.width() - 28, rect.height())
     _text(painter, label, "10 k", 11, "#ffffff", bold=True)
+    if percent is not None:
+        reading = QRectF(rect.left(), rect.bottom() + 2, rect.width(), 16)
+        _text(painter, reading, f"{percent:.0f} %", 11, INK, bold=True)
 
 
 def draw_filter(painter):

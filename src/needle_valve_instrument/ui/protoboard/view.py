@@ -55,6 +55,7 @@ GLOW_WIDTH = 4.0
 GLOW_INTERVAL_MS = 30
 ROLE_SIGNALS = {
     WireRole.HALL: BenchSignal.HALL,
+    WireRole.KNOB: BenchSignal.KNOB,
     WireRole.ENCODER: BenchSignal.ENCODER,
     WireRole.REFERENCE: BenchSignal.REFERENCE,
     WireRole.PADDLE: BenchSignal.PADDLE,
@@ -167,7 +168,7 @@ class ProtoboardView(QWidget):
         if self.plan.hall:
             draw_hall_sensor(painter, bench.hall_angle if bench else 0.0)
         if self.plan.blower:
-            draw_potentiometer(painter)
+            draw_potentiometer(painter, bench.knob_percent if bench else None)
             draw_filter(painter)
             draw_blower_supply(painter)
             draw_blower_driver(painter)

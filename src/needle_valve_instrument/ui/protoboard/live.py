@@ -20,6 +20,7 @@ class BenchSignal(Enum):
     PADDLE = "paddle"
     MOTOR = "motor"
     HALL = "hall"
+    KNOB = "knob"
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class BenchState:
     switch_pressed: bool = False
     changed: frozenset = frozenset()
     hall_angle: float = 0.0
+    knob_percent: float | None = None
 
 
 def turns_to_degrees(turns):
@@ -104,7 +106,15 @@ def changed_signals(previous, sample):
         changed.add(BenchSignal.PADDLE)
     if sample.hall_pulses > previous.hall_pulses:
         changed.add(BenchSignal.HALL)
+    if sample.blower_percent != previous.blower_percent:
+        changed.add(BenchSignal.KNOB)
     return frozenset(changed)
+
+
+def knob_percent(sample, blower):
+    if sample.blower_percent is None:
+        return None
+    return 100.0 - sample.blower_percent if blower.knob_inverted else sample.blower_percent
 
 
 def advance_bench(bench, sample, settings):
@@ -126,6 +136,7 @@ def advance_bench(bench, sample, settings):
         bool(sample.switch_pressed),
         changed_signals(previous, sample),
         pulses_to_degrees(sample.hall_pulses),
+        knob_percent(sample, settings.blower),
     )
 
 
