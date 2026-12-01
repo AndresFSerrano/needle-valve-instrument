@@ -1,4 +1,7 @@
+#include <EEPROM.h>
+
 #include "home_switch.h"
+#include "lcd_display.h"
 #include "position_encoder.h"
 #include "valve_actuator.h"
 
@@ -6,17 +9,57 @@ const unsigned long REPORT_INTERVAL_MS = 10;
 const unsigned long MIN_BLOCKED_US = 300;
 const unsigned long ENCODER_GRACE_MS = 200;
 const byte LINE_CAPACITY = 72;
-const char HELLO_LINE[] = "HELLO needle-valve-instrument 10";
+const char HELLO_LINE[] = "HELLO needle-valve-instrument 11";
+const unsigned long BLOWER_INTERVAL_MS = 20;
+const unsigned long BUTTON_SETTLE_MS = 30;
+const unsigned long RATE_SLOT_MS = 250;
+const byte RATE_SLOTS = 5;
+const unsigned long DISPLAY_INTERVAL_MS = 500;
+const byte STORED_MARK = 0xA5;
+const byte STORED_SLOTS = 4;
 
 volatile unsigned long paddlePulses = 0;
 volatile unsigned long referencePulses = 0;
 volatile unsigned long blockedSinceUs = 0;
+volatile unsigned long hallPulses = 0;
+volatile uint8_t* hallInput = nullptr;
+volatile uint8_t hallMask = 0;
+volatile bool hallLevel = true;
 
 int paddlePin = -1;
 int referencePin = -1;
 int beamChannel = 0;
 int thresholdChannel = 1;
 bool configured = false;
+bool replaying = false;
+
+int hallPin = -1;
+int blowerPin = -1;
+int knobChannel = -1;
+int openButtonPin = -1;
+int closeButtonPin = -1;
+bool displayWanted = false;
+long stepsPerPosition = 0;
+int blowerDuty = -1;
+unsigned long lastBlowerMs = 0;
+long pulsesPerLiter[3] = {0, 0, 0};
+
+struct Button {
+  int pin;
+  bool level;
+  bool candidate;
+  unsigned long sinceMs;
+};
+
+Button openButton = {-1, HIGH, HIGH, 0};
+Button closeButton = {-1, HIGH, HIGH, 0};
+
+LcdDisplay display;
+unsigned long rateCounts[3][RATE_SLOTS];
+byte rateSlot = 0;
+byte rateFilled = 0;
+unsigned long lastRateMs = 0;
+unsigned long lastDisplayMs = 0;
 
 NoValve noValve;
 StepDirValve stepDirValve;
@@ -64,11 +107,28 @@ void onReferencePulse() {
   referencePulses++;
 }
 
+void onPinChange() {
+  if (hallInput == nullptr) {
+    return;
+  }
+  bool level = (*hallInput & hallMask) != 0;
+  if (hallLevel && !level) {
+    hallPulses++;
+  }
+  hallLevel = level;
+}
+
+ISR(PCINT0_vect) { onPinChange(); }
+ISR(PCINT1_vect) { onPinChange(); }
+ISR(PCINT2_vect) { onPinChange(); }
+
 void resetCounters() {
   noInterrupts();
   paddlePulses = 0;
   referencePulses = 0;
+  hallPulses = 0;
   interrupts();
+  rateFilled = 0;
 }
 
 void releaseInterrupts() {
@@ -129,6 +189,117 @@ void configureHomeSwitch(int kind, int pin, int closing) {
   homeSwitch->configure(pin);
   closingDirection = closing < 0 ? -1 : 1;
   homing = HOMING_IDLE;
+}
+
+void releaseHall() {
+  if (hallPin < 0 || digitalPinToPCICR(hallPin) == nullptr) {
+    return;
+  }
+  *digitalPinToPCMSK(hallPin) &= ~_BV(digitalPinToPCMSKbit(hallPin));
+}
+
+void configureHall(int pin) {
+  releaseHall();
+  noInterrupts();
+  hallInput = nullptr;
+  hallPin = pin;
+  interrupts();
+  if (pin < 0 || digitalPinToPCICR(pin) == nullptr) {
+    return;
+  }
+  pinMode(pin, INPUT_PULLUP);
+  noInterrupts();
+  hallInput = portInputRegister(digitalPinToPort(pin));
+  hallMask = digitalPinToBitMask(pin);
+  hallLevel = (*hallInput & hallMask) != 0;
+  *digitalPinToPCICR(pin) |= _BV(digitalPinToPCICRbit(pin));
+  *digitalPinToPCMSK(pin) |= _BV(digitalPinToPCMSKbit(pin));
+  interrupts();
+}
+
+void configureButton(Button& button, int pin) {
+  button.pin = pin;
+  button.level = HIGH;
+  button.candidate = HIGH;
+  if (pin >= 0) {
+    pinMode(pin, INPUT_PULLUP);
+  }
+}
+
+void configureBlower(int pin, int channel) {
+  if (blowerPin >= 0 && blowerPin != pin) {
+    analogWrite(blowerPin, 0);
+  }
+  blowerPin = pin;
+  knobChannel = channel;
+  blowerDuty = -1;
+  if (blowerPin >= 0) {
+    pinMode(blowerPin, OUTPUT);
+  }
+}
+
+void configureDisplay(bool wanted) {
+  if (wanted && !display.ready()) {
+    display.begin();
+  }
+  displayWanted = wanted && display.ready();
+}
+
+bool handleExtras() {
+  int hall, blower, knob, openPin, closePin, lcd;
+  long steps;
+  if (sscanf(line, "EXT %d %d %d %d %d %d %ld", &hall, &blower, &knob, &openPin, &closePin, &lcd, &steps) != 7) {
+    return false;
+  }
+  configureHall(hall);
+  configureBlower(blower, knob);
+  configureButton(openButton, openPin);
+  configureButton(closeButton, closePin);
+  configureDisplay(lcd == 1);
+  stepsPerPosition = labs(steps);
+  return true;
+}
+
+bool handleCalibration() {
+  long hall, paddle, reference;
+  if (sscanf(line, "CAL %ld %ld %ld", &hall, &paddle, &reference) != 3) {
+    return false;
+  }
+  pulsesPerLiter[0] = hall;
+  pulsesPerLiter[1] = paddle;
+  pulsesPerLiter[2] = reference;
+  return true;
+}
+
+int storedSlot() {
+  if (strncmp(line, "CFG ", 4) == 0) {
+    return 0;
+  }
+  if (strncmp(line, "EXT ", 4) == 0) {
+    return 1;
+  }
+  if (strncmp(line, "CAL ", 4) == 0) {
+    return 2;
+  }
+  if (strncmp(line, "LIM ", 4) == 0) {
+    return 3;
+  }
+  return -1;
+}
+
+void storeLine() {
+  int slot = storedSlot();
+  if (replaying || slot < 0) {
+    return;
+  }
+  int base = slot * (LINE_CAPACITY + 1);
+  EEPROM.update(base, STORED_MARK);
+  for (byte i = 0; i < LINE_CAPACITY; i++) {
+    EEPROM.update(base + 1 + i, line[i]);
+    if (line[i] == '\0') {
+      return;
+    }
+  }
 }
 
 void finishHoming() {
@@ -231,7 +402,9 @@ bool handleConfiguration() {
   configureEncoder(encoderKind, encoderA, encoderB);
   configureHomeSwitch(switchKind, switchPin, closing);
   configured = true;
-  Serial.println(F("READY"));
+  if (!replaying) {
+    Serial.println(F("READY"));
+  }
   return true;
 }
 
@@ -267,9 +440,27 @@ void handleLine() {
   } else if (sscanf(line, "LIM %ld %ld", &target, &stall) == 2) {
     travelSteps = labs(target);
     endZoneSteps = labs(stall);
-  } else if (!handleConfiguration()) {
+  } else if (!handleExtras() && !handleCalibration() && !handleConfiguration()) {
     Serial.println(F("ERR"));
+    return;
   }
+  storeLine();
+}
+
+void replayStoredLines() {
+  replaying = true;
+  for (byte slot = 0; slot < STORED_SLOTS; slot++) {
+    int base = slot * (LINE_CAPACITY + 1);
+    if (EEPROM.read(base) != STORED_MARK) {
+      continue;
+    }
+    for (byte i = 0; i < LINE_CAPACITY; i++) {
+      line[i] = EEPROM.read(base + 1 + i);
+    }
+    line[LINE_CAPACITY - 1] = '\0';
+    handleLine();
+  }
+  replaying = false;
 }
 
 void readCommands() {
@@ -289,6 +480,7 @@ void report(unsigned long now) {
   noInterrupts();
   unsigned long paddle = paddlePulses;
   unsigned long reference = referencePulses;
+  unsigned long hall = hallPulses;
   interrupts();
   Serial.print(F("S "));
   Serial.print(now);
@@ -309,7 +501,121 @@ void report(unsigned long now) {
   Serial.print(' ');
   Serial.print(homeSwitch->state());
   Serial.print(' ');
-  Serial.println(homing);
+  Serial.print(homing);
+  Serial.print(' ');
+  Serial.print(hall);
+  Serial.print(' ');
+  Serial.println(blowerDuty);
+}
+
+void driveBlower(unsigned long now) {
+  if (blowerPin < 0 || knobChannel < 0 || now - lastBlowerMs < BLOWER_INTERVAL_MS) {
+    return;
+  }
+  lastBlowerMs = now;
+  blowerDuty = analogRead(knobChannel) >> 2;
+  analogWrite(blowerPin, blowerDuty);
+}
+
+bool pressed(Button& button, unsigned long now) {
+  if (button.pin < 0) {
+    return false;
+  }
+  bool current = digitalRead(button.pin);
+  if (current != button.candidate) {
+    button.candidate = current;
+    button.sinceMs = now;
+    return false;
+  }
+  if (current == button.level || now - button.sinceMs < BUTTON_SETTLE_MS) {
+    return false;
+  }
+  button.level = current;
+  return current == LOW;
+}
+
+void stepValve(int towardOpening) {
+  if (stepsPerPosition <= 0 || homing == HOMING_SEARCHING) {
+    return;
+  }
+  long opening = -closingDirection * valve->position();
+  long target = opening + towardOpening * stepsPerPosition;
+  long limit = travelSteps > 0 ? travelSteps : target;
+  target = constrain(target, 0L, limit);
+  valve->moveTo(-closingDirection * target);
+}
+
+void readButtons(unsigned long now) {
+  if (pressed(openButton, now)) {
+    stepValve(1);
+  }
+  if (pressed(closeButton, now)) {
+    stepValve(-1);
+  }
+}
+
+void sampleRates(unsigned long now) {
+  if (now - lastRateMs < RATE_SLOT_MS) {
+    return;
+  }
+  lastRateMs = now;
+  noInterrupts();
+  unsigned long counts[3] = {hallPulses, paddlePulses, referencePulses};
+  interrupts();
+  for (byte channel = 0; channel < 3; channel++) {
+    rateCounts[channel][rateSlot] = counts[channel];
+  }
+  rateSlot = (rateSlot + 1) % RATE_SLOTS;
+  if (rateFilled < RATE_SLOTS) {
+    rateFilled++;
+  }
+}
+
+void formatFlow(char* out, byte channel, bool present) {
+  if (!present || pulsesPerLiter[channel] <= 0 || rateFilled < RATE_SLOTS) {
+    strcpy(out, "----");
+    return;
+  }
+  byte newest = (rateSlot + RATE_SLOTS - 1) % RATE_SLOTS;
+  unsigned long pulses = rateCounts[channel][newest] - rateCounts[channel][rateSlot];
+  float seconds = (RATE_SLOTS - 1) * RATE_SLOT_MS / 1000.0;
+  float litersPerMinute = pulses * 60.0 / (pulsesPerLiter[channel] * seconds);
+  if (litersPerMinute >= 99.95) {
+    strcpy(out, " >99");
+  } else {
+    dtostrf(litersPerMinute, 4, litersPerMinute < 9.995 ? 2 : 1, out);
+  }
+}
+
+void formatPercent(char* out, long value, bool present) {
+  if (!present) {
+    strcpy(out, "---");
+    return;
+  }
+  snprintf(out, 4, "%3ld", constrain(value, 0L, 100L));
+}
+
+void composeDisplay(unsigned long now) {
+  if (!displayWanted) {
+    return;
+  }
+  display.refreshOne();
+  if (now - lastDisplayMs < DISPLAY_INTERVAL_MS) {
+    return;
+  }
+  lastDisplayMs = now;
+  char hall[8], paddle[8], reference[8], opening[5], blower[5];
+  char text[20];
+  formatFlow(hall, 0, hallPin >= 0);
+  formatFlow(paddle, 1, paddlePin >= 0);
+  formatFlow(reference, 2, referencePin >= 0);
+  long openingSteps = -closingDirection * valve->position();
+  formatPercent(opening, travelSteps > 0 ? openingSteps * 100 / travelSteps : 0, travelSteps > 0);
+  formatPercent(blower, blowerDuty * 100L / 255, blowerDuty >= 0);
+  snprintf(text, sizeof(text), "H%s I%s L/m", hall, paddle);
+  display.show(0, text);
+  snprintf(text, sizeof(text), "S%s V%s B%s", reference, opening, blower);
+  display.show(1, text);
 }
 
 int encoderDirection() {
@@ -322,6 +628,7 @@ int encoderDirection() {
 
 void setup() {
   Serial.begin(115200);
+  replayStoredLines();
   Serial.println(HELLO_LINE);
 }
 
@@ -350,6 +657,10 @@ void loop() {
   encoder->update(encoderDirection());
   watchHomeSwitch();
   unsigned long now = millis();
+  driveBlower(now);
+  readButtons(now);
+  sampleRates(now);
+  composeDisplay(now);
   if (configured && now - lastReportMs >= REPORT_INTERVAL_MS) {
     lastReportMs = now;
     report(now);
