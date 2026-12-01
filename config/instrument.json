@@ -49,9 +49,9 @@
     "knob_inverted": true
   },
   "front_panel": {
-    "display_connected": false,
+    "display_connected": true,
     "valve_knob_connected": true,
-    "valve_knob_channel": 5,
+    "valve_knob_channel": 3,
     "valve_knob_inverted": true
   },
   "measurement": {
