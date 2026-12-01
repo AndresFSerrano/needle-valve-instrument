@@ -20,6 +20,9 @@ SAMPLE_COLUMNS = [
     "encoder_counts",
     "paddle_hz",
     "yf_hz",
+    "hall",
+    "hall_hz",
+    "blower_percent",
 ]
 RUN_COLUMNS = [
     "run",
@@ -81,6 +84,9 @@ class CsvSessionRecorder(SessionRecorder):
                 sample.encoder_counts,
                 f"{update.rates.paddle_hz:.3f}",
                 f"{update.rates.reference_hz:.3f}",
+                sample.hall_pulses,
+                f"{update.rates.hall_hz:.3f}",
+                "" if sample.blower_percent is None else f"{sample.blower_percent:.1f}",
             ]
         )
         self.samples_file.flush()

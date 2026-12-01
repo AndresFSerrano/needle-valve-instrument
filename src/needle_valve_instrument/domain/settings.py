@@ -58,6 +58,14 @@ class SettingsIssue(Enum):
     INVALID_CONTROL_PERIOD = "El periodo del control debe ser mayor que cero"
     NEGATIVE_CONTROL_GAINS = "Kp, Ti y Td no pueden ser negativos"
     INVALID_TUNING_STEP = "El escalón de sintonía debe estar entre 0 y 100 %"
+    HALL_PIN_REPEATED = "El pin del YF-S201 no puede coincidir con otro"
+    HALL_PIN_WITHOUT_CHANGE = "El pin del YF-S201 no admite interrupciones por cambio en esta placa"
+    BLOWER_PIN_REPEATED = "El pin del soplador no puede coincidir con otro"
+    BLOWER_PIN_WITHOUT_PWM = "El pin del soplador no tiene PWM en esta placa"
+    KNOB_CHANNEL_REPEATED = "El potenciómetro no puede usar una entrada analógica ocupada"
+    BUTTON_PINS_REPEATED = "Los pines de los botones no pueden repetirse ni coincidir con otros"
+    BUTTON_PIN_OUT_OF_RANGE = "La placa no tiene alguno de los pines de los botones"
+    DISPLAY_PINS_TAKEN = "La pantalla usa SDA y SCL, que ya tienen otra parte"
 
 
 @dataclass(frozen=True)
@@ -67,12 +75,54 @@ class BoardProfile:
     interrupt_pins: tuple[int, ...]
     digital_pins: tuple[int, ...]
     analog_channels: int
+    analog_base: int
+    io_pins: tuple[int, ...]
+    change_pins: tuple[int, ...]
+    pwm_pins: tuple[int, ...]
+    i2c_pins: tuple[int, int]
+
+    def analog_pin(self, channel):
+        return self.analog_base + channel
 
 
+SMALL_BOARD_PWM_PINS = (3, 5, 6, 9, 10, 11)
 BOARD_PROFILES = (
-    BoardProfile("arduino:avr:uno", "Arduino Uno", (2, 3), tuple(range(2, 14)), 6),
-    BoardProfile("arduino:avr:nano", "Arduino Nano", (2, 3), tuple(range(2, 14)), 8),
-    BoardProfile("arduino:avr:mega", "Arduino Mega", (2, 3, 18, 19, 20, 21), tuple(range(2, 54)), 16),
+    BoardProfile(
+        "arduino:avr:uno",
+        "Arduino Uno",
+        (2, 3),
+        tuple(range(2, 14)),
+        6,
+        14,
+        tuple(range(2, 20)),
+        tuple(range(2, 20)),
+        SMALL_BOARD_PWM_PINS,
+        (18, 19),
+    ),
+    BoardProfile(
+        "arduino:avr:nano",
+        "Arduino Nano",
+        (2, 3),
+        tuple(range(2, 14)),
+        8,
+        14,
+        tuple(range(2, 20)),
+        tuple(range(2, 20)),
+        SMALL_BOARD_PWM_PINS,
+        (18, 19),
+    ),
+    BoardProfile(
+        "arduino:avr:mega",
+        "Arduino Mega",
+        (2, 3, 18, 19, 20, 21),
+        tuple(range(2, 54)),
+        16,
+        54,
+        tuple(range(2, 70)),
+        (10, 11, 12, 13, 50, 51, 52, 53, *range(62, 70)),
+        (*range(2, 14), 44, 45, 46),
+        (20, 21),
+    ),
 )
 
 
@@ -97,6 +147,8 @@ class PinSettings:
     beam_channel: int = 0
     threshold_channel: int = 1
     paddle_connected: bool = True
+    hall: int = 5
+    hall_connected: bool = False
 
 
 @dataclass(frozen=True)
@@ -131,6 +183,21 @@ class EncoderSettings:
 class HomeSwitchSettings:
     connected: bool = False
     pin: int = 12
+
+
+@dataclass(frozen=True)
+class BlowerSettings:
+    connected: bool = False
+    pwm_pin: int = 6
+    knob_channel: int = 2
+
+
+@dataclass(frozen=True)
+class FrontPanelSettings:
+    display_connected: bool = False
+    buttons_connected: bool = False
+    open_pin: int = 7
+    close_pin: int = 17
 
 
 @dataclass(frozen=True)
@@ -218,6 +285,8 @@ class InstrumentSettings:
     valve: ValveSettings = field(default_factory=ValveSettings)
     encoder: EncoderSettings = field(default_factory=EncoderSettings)
     home_switch: HomeSwitchSettings = field(default_factory=HomeSwitchSettings)
+    blower: BlowerSettings = field(default_factory=BlowerSettings)
+    front_panel: FrontPanelSettings = field(default_factory=FrontPanelSettings)
     measurement: MeasurementSettings = field(default_factory=MeasurementSettings)
     control: ControlSettings = field(default_factory=ControlSettings)
     calibrations: FluidCalibrations = field(default_factory=FluidCalibrations)
@@ -253,7 +322,14 @@ def can_find_zero(settings):
 
 def pulse_pins(settings):
     pins = settings.pins
-    return {pins.paddle, pins.reference} if pins.paddle_connected else {pins.reference}
+    used = {pins.paddle, pins.reference} if pins.paddle_connected else {pins.reference}
+    if pins.hall_connected:
+        used.add(pins.hall)
+    return used
+
+
+def has_buttons(settings):
+    return has_valve(settings) and settings.front_panel.buttons_connected
 
 
 def validate_settings(settings):
@@ -265,7 +341,57 @@ def validate_settings(settings):
         issues.extend(_encoder_issues(settings))
     if has_home_switch(settings):
         issues.extend(_home_switch_issues(settings, profile))
+    issues.extend(_front_issues(settings, profile))
     issues.extend(_control_issues(settings.control))
+    return issues
+
+
+def _occupied_pins(settings, profile):
+    pins = settings.pins
+    occupied = [pins.reference]
+    if pins.paddle_connected:
+        analog = (profile.analog_pin(pins.beam_channel), profile.analog_pin(pins.threshold_channel))
+        occupied.extend((pins.paddle, *analog))
+    if has_valve(settings):
+        occupied.extend(active_motor_pins(settings.valve))
+    if has_encoder(settings):
+        occupied.extend(encoder_pins(settings.encoder))
+    if has_home_switch(settings):
+        occupied.append(settings.home_switch.pin)
+    return occupied
+
+
+def _front_issues(settings, profile):
+    issues = []
+    occupied = _occupied_pins(settings, profile)
+    pins = settings.pins
+    if pins.hall_connected:
+        if pins.hall in occupied:
+            issues.append(SettingsIssue.HALL_PIN_REPEATED)
+        if pins.hall not in profile.change_pins:
+            issues.append(SettingsIssue.HALL_PIN_WITHOUT_CHANGE)
+        occupied.append(pins.hall)
+    blower = settings.blower
+    if blower.connected:
+        if blower.pwm_pin in occupied:
+            issues.append(SettingsIssue.BLOWER_PIN_REPEATED)
+        if blower.pwm_pin not in profile.pwm_pins:
+            issues.append(SettingsIssue.BLOWER_PIN_WITHOUT_PWM)
+        knob = profile.analog_pin(blower.knob_channel)
+        if knob in occupied or knob == blower.pwm_pin:
+            issues.append(SettingsIssue.KNOB_CHANNEL_REPEATED)
+        if blower.knob_channel >= profile.analog_channels:
+            issues.append(SettingsIssue.ANALOG_CHANNEL_OUT_OF_RANGE)
+        occupied.extend((blower.pwm_pin, knob))
+    if has_buttons(settings):
+        buttons = (settings.front_panel.open_pin, settings.front_panel.close_pin)
+        if buttons[0] == buttons[1] or set(buttons).intersection(occupied):
+            issues.append(SettingsIssue.BUTTON_PINS_REPEATED)
+        if any(pin not in profile.io_pins for pin in buttons):
+            issues.append(SettingsIssue.BUTTON_PIN_OUT_OF_RANGE)
+        occupied.extend(buttons)
+    if settings.front_panel.display_connected and set(profile.i2c_pins).intersection(occupied):
+        issues.append(SettingsIssue.DISPLAY_PINS_TAKEN)
     return issues
 
 

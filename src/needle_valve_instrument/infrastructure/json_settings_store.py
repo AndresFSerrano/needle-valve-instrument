@@ -9,6 +9,7 @@ from needle_valve_instrument.application.ports import SettingsStore
 from needle_valve_instrument.domain.calibration_model import CalibrationModel
 from needle_valve_instrument.domain.settings import (
     ActuatorKind,
+    BlowerSettings,
     BoardSettings,
     CalibrationRun,
     CalibrationSettings,
@@ -20,6 +21,7 @@ from needle_valve_instrument.domain.settings import (
     FlowChannel,
     Fluid,
     FluidCalibrations,
+    FrontPanelSettings,
     HomeSwitchSettings,
     InstrumentSettings,
     MeasurementSettings,
@@ -204,6 +206,8 @@ def settings_from_dict(data):
         valve=_valve(data.get("valve", {})),
         encoder=_encoder(data.get("encoder", {})),
         home_switch=HomeSwitchSettings(**_known(HomeSwitchSettings, data.get("home_switch", {}))),
+        blower=BlowerSettings(**_known(BlowerSettings, data.get("blower", {}))),
+        front_panel=FrontPanelSettings(**_known(FrontPanelSettings, data.get("front_panel", {}))),
         measurement=_measurement(data.get("measurement", {})),
         control=_control(data.get("control", {})),
         calibrations=_calibrations(data),

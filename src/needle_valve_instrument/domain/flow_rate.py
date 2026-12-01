@@ -6,6 +6,7 @@ from dataclasses import dataclass
 class PulseRates:
     paddle_hz: float = 0.0
     reference_hz: float = 0.0
+    hall_hz: float = 0.0
 
 
 DECAY_PERIODS = 2
@@ -59,15 +60,18 @@ class PulseRateEstimator:
     def __init__(self, window_ms):
         self.paddle = PulseTimer(window_ms)
         self.reference = PulseTimer(window_ms)
+        self.hall = PulseTimer(window_ms)
 
     def reset(self):
         self.paddle.reset()
         self.reference.reset()
+        self.hall.reset()
 
     def update(self, sample):
         return PulseRates(
             paddle_hz=self.paddle.update(sample.t_ms, sample.paddle_pulses),
             reference_hz=self.reference.update(sample.t_ms, sample.reference_pulses),
+            hall_hz=self.hall.update(sample.t_ms, sample.hall_pulses),
         )
 
 

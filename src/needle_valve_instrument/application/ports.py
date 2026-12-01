@@ -69,6 +69,10 @@ class InstrumentLink(ABC):
     def home_valve(self):
         raise NotImplementedError
 
+    @abstractmethod
+    def update_calibration(self, settings):
+        raise NotImplementedError
+
 
 class LinkProvider(ABC):
     @abstractmethod

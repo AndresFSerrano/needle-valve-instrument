@@ -15,12 +15,14 @@ from needle_valve_instrument.domain.sensor_comparison import compare_sensors
 from needle_valve_instrument.domain.session import MeasurementSession
 from needle_valve_instrument.domain.settings import (
     ActuatorKind,
+    BlowerSettings,
     CalibrationSettings,
     ChannelCalibration,
     ControlSettings,
     EncoderKind,
     EncoderSettings,
     FlowChannel,
+    FrontPanelSettings,
     InstrumentSettings,
     MeasurementSettings,
     MotorSettings,
@@ -556,3 +558,38 @@ def test_opening_and_position_convert_both_ways():
     valve = ValveSettings(turns=2.6, positions=10)
     assert opening_percent(4.0, valve) == pytest.approx(40)
     assert position_from_opening(55.0, valve) == pytest.approx(5.5)
+
+
+def _front(**changes):
+    settings = InstrumentSettings()
+    pins = replace(settings.pins, hall=5, hall_connected=True)
+    blower = BlowerSettings(connected=True, pwm_pin=6, knob_channel=2)
+    panel = FrontPanelSettings(display_connected=True, buttons_connected=True, open_pin=7, close_pin=17)
+    return replace(settings, pins=pins, blower=blower, front_panel=panel, **changes)
+
+
+def test_planned_front_panel_pins_are_valid_on_the_uno():
+    assert validate_settings(_front()) == []
+
+
+def test_hall_on_the_encoder_pin_is_rejected():
+    settings = _front()
+    settings = replace(settings, pins=replace(settings.pins, hall=4))
+    assert SettingsIssue.HALL_PIN_REPEATED in validate_settings(settings)
+
+
+def test_blower_needs_a_pwm_pin():
+    settings = replace(_front(), blower=BlowerSettings(connected=True, pwm_pin=7, knob_channel=2))
+    issues = validate_settings(settings)
+    assert SettingsIssue.BLOWER_PIN_WITHOUT_PWM in issues
+
+
+def test_knob_on_sda_collides_with_the_display():
+    settings = replace(_front(), blower=BlowerSettings(connected=True, pwm_pin=6, knob_channel=4))
+    assert SettingsIssue.DISPLAY_PINS_TAKEN in validate_settings(settings)
+
+
+def test_buttons_cannot_share_a_pin():
+    settings = _front()
+    settings = replace(settings, front_panel=replace(settings.front_panel, close_pin=7))
+    assert SettingsIssue.BUTTON_PINS_REPEATED in validate_settings(settings)

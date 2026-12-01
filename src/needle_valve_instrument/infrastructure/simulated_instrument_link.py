@@ -87,6 +87,9 @@ class SimulatedInstrumentLink(InstrumentLink):
         self._cancel_homing()
         self.target = self.position
 
+    def update_calibration(self, settings):
+        self.settings = settings
+
     def zero_valve(self):
         self._cancel_homing()
         self.position = 0.0

@@ -108,6 +108,9 @@ class MemoryLink(InstrumentLink):
     def home_valve(self):
         self.homed = True
 
+    def update_calibration(self, settings):
+        self.calibration_settings = settings
+
 
 class MemoryProvider(LinkProvider):
     def __init__(self, link):

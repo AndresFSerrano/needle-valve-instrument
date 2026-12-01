@@ -21,6 +21,8 @@ def live_readings(update, settings):
         motor,
         encoder,
         lost_turns(sample, settings),
+        update.rates.hall_hz,
+        sample.blower_percent,
     )
 
 

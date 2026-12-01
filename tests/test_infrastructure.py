@@ -9,6 +9,7 @@ from needle_valve_instrument.domain.exceptions import LinkError
 from needle_valve_instrument.domain.sample import HomingState
 from needle_valve_instrument.domain.settings import (
     ActuatorKind,
+    BlowerSettings,
     BoardSettings,
     CalibrationRun,
     CalibrationSettings,
@@ -20,6 +21,7 @@ from needle_valve_instrument.domain.settings import (
     FlowChannel,
     Fluid,
     FluidCalibrations,
+    FrontPanelSettings,
     HomeSwitchSettings,
     InstrumentSettings,
     MeasurementSettings,
@@ -28,13 +30,21 @@ from needle_valve_instrument.domain.settings import (
     RunPurpose,
     ValveSettings,
 )
-from needle_valve_instrument.domain.valve import end_zone_steps, homing_backoff_steps, steps_per_turn, travel_steps
+from needle_valve_instrument.domain.valve import (
+    end_zone_steps,
+    homing_backoff_steps,
+    steps_per_position,
+    steps_per_turn,
+    travel_steps,
+)
 from needle_valve_instrument.infrastructure import serial_instrument_link
 from needle_valve_instrument.infrastructure.csv_session_recorder import CsvSessionRecorder
 from needle_valve_instrument.infrastructure.json_settings_store import JsonSettingsStore
 from needle_valve_instrument.infrastructure.serial_instrument_link import (
     SerialInstrumentLink,
+    calibration_line,
     configuration_line,
+    extras_line,
     parse_sample_line,
 )
 from needle_valve_instrument.infrastructure.simulated_instrument_link import SimulatedInstrumentLink
@@ -142,7 +152,11 @@ def test_handshake_sends_configuration_and_becomes_ready():
     assert link.state is LinkState.READY
     assert [sample.t_ms for sample in samples] == [100]
     travel = travel_steps(settings.valve)
-    assert connection.written[-1] == f"LIM {travel} {end_zone_steps(settings.valve)}\n"
+    assert connection.written[-3:] == [
+        f"LIM {travel} {end_zone_steps(settings.valve)}\n",
+        f"EXT -1 -1 -1 -1 -1 0 {round(steps_per_position(settings.valve))}\n",
+        "CAL 0 0 0\n",
+    ]
     assert end_zone_steps(settings.valve) == round(0.03 * travel)
     connection.incoming = b"0 1 2 3 4 0 1 0 0 0\r\n"
     assert [sample.t_ms for sample in link.poll()] == [200]
@@ -480,3 +494,49 @@ def test_board_is_opened_without_resetting_it(monkeypatch):
     connection = serial_instrument_link.open_without_reset("COM3", 115200, 0)
     assert _PortWatcher.opened == [("COM3", 115200, False)]
     assert connection.timeout == 0
+
+
+def front_settings():
+    settings = motor_settings()
+    return replace(
+        settings,
+        pins=replace(settings.pins, hall=5, hall_connected=True),
+        blower=BlowerSettings(connected=True, pwm_pin=6, knob_channel=2),
+        front_panel=FrontPanelSettings(display_connected=True, buttons_connected=True, open_pin=7, close_pin=17),
+    )
+
+
+def test_extras_line_carries_hall_blower_buttons_and_display():
+    settings = front_settings()
+    steps = round(steps_per_position(settings.valve))
+    assert extras_line(settings) == f"EXT 5 6 2 7 17 1 {steps}"
+
+
+def test_calibration_line_sends_pulses_per_liter_and_the_nominal_hall_factor():
+    settings = front_settings()
+    reference = ChannelCalibration(pulses_per_ml=5.0514)
+    calibrations = settings.calibrations.with_fluid(Fluid.LIQUID, CalibrationSettings(reference=reference))
+    settings = replace(settings, calibrations=calibrations)
+    assert calibration_line(settings) == "CAL 450 0 5051"
+
+
+def test_parse_sample_reads_hall_pulses_and_blower():
+    sample = parse_sample_line("S 100 1 2 3 4 0 1 0 0 0 42 255", front_settings())
+    assert sample.hall_pulses == 42
+    assert sample.blower_percent == 100
+
+
+def test_parse_sample_from_older_firmware_has_no_hall_or_blower():
+    sample = parse_sample_line("S 100 1 2 3 4 0 1 0 0 0", front_settings())
+    assert sample.hall_pulses == 0
+    assert sample.blower_percent is None
+
+
+def test_front_panel_settings_round_trip(tmp_path):
+    store = JsonSettingsStore(tmp_path / "settings.json")
+    settings = front_settings()
+    store.save(settings)
+    loaded = store.load()
+    assert loaded.blower == settings.blower
+    assert loaded.front_panel == settings.front_panel
+    assert loaded.pins.hall_connected

@@ -5,7 +5,15 @@ import serial
 from needle_valve_instrument.application.ports import InstrumentLink, LinkState
 from needle_valve_instrument.domain.exceptions import LinkError
 from needle_valve_instrument.domain.sample import HomingState, Sample
-from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind, has_encoder, has_home_switch, has_valve
+from needle_valve_instrument.domain.settings import (
+    ActuatorKind,
+    EncoderKind,
+    FlowChannel,
+    has_buttons,
+    has_encoder,
+    has_home_switch,
+    has_valve,
+)
 from needle_valve_instrument.domain.valve import (
     closing_direction,
     end_zone_steps,
@@ -13,6 +21,7 @@ from needle_valve_instrument.domain.valve import (
     homing_steps,
     position_to_steps,
     stall_steps,
+    steps_per_position,
     steps_to_position,
     travel_steps,
 )
@@ -23,7 +32,11 @@ HELLO_PREFIX = "HELLO needle-valve-instrument"
 READY_LINE = "READY"
 GREETING_LINE = "\nWHO?"
 SAMPLE_PREFIX = "S "
-SAMPLE_FIELDS = 10
+SAMPLE_FIELDS = 12
+LEGACY_SAMPLE_FIELDS = 10
+ABSENT = -1
+YF_S201_PULSES_PER_ML = 0.45
+MAX_DUTY = 255
 SWITCH_PRESSED = 2
 STATE_WITHOUT_VALVE = 0
 STATE_MOVING = 2
@@ -53,6 +66,43 @@ def configuration_line(settings):
     return "CFG " + " ".join(str(value) for value in values)
 
 
+def extras_line(settings):
+    pins = settings.pins
+    blower = settings.blower
+    panel = settings.front_panel
+    buttons = has_buttons(settings)
+    values = [
+        pins.hall if pins.hall_connected else ABSENT,
+        blower.pwm_pin if blower.connected else ABSENT,
+        blower.knob_channel if blower.connected else ABSENT,
+        panel.open_pin if buttons else ABSENT,
+        panel.close_pin if buttons else ABSENT,
+        1 if panel.display_connected else 0,
+        round(steps_per_position(settings.valve)) if has_valve(settings) else 0,
+    ]
+    return "EXT " + " ".join(str(value) for value in values)
+
+
+def _pulses_per_liter(calibration, nominal_ml=0.0):
+    pulses_per_ml = calibration.pulses_per_ml if calibration is not None else nominal_ml
+    return max(0, round(1000 * pulses_per_ml))
+
+
+def calibration_line(settings):
+    calibration = settings.calibration
+    paddle = calibration.for_channel(FlowChannel.PADDLE) if settings.pins.paddle_connected else None
+    values = [
+        _pulses_per_liter(None, YF_S201_PULSES_PER_ML) if settings.pins.hall_connected else 0,
+        _pulses_per_liter(paddle),
+        _pulses_per_liter(calibration.for_channel(FlowChannel.REFERENCE)),
+    ]
+    return "CAL " + " ".join(str(value) for value in values)
+
+
+def blower_percent(duty):
+    return None if duty < 0 else 100 * duty / MAX_DUTY
+
+
 def limits_line(valve):
     return f"LIM {travel_steps(valve)} {end_zone_steps(valve)}"
 
@@ -61,17 +111,29 @@ def parse_sample_line(line, settings):
     if not line.startswith(SAMPLE_PREFIX):
         return None
     fields = line[len(SAMPLE_PREFIX) :].split()
-    if len(fields) != SAMPLE_FIELDS:
+    if len(fields) not in (SAMPLE_FIELDS, LEGACY_SAMPLE_FIELDS):
         return None
     try:
         values = [int(field) for field in fields]
-        t_ms, beam, threshold, paddle, reference, steps, state, counts, switch, homing = values
-        homing_state = HomingState(homing)
+        homing_state = HomingState(values[9])
     except ValueError:
         return None
+    t_ms, beam, threshold, paddle, reference, steps, state, counts, switch, _homing = values[:LEGACY_SAMPLE_FIELDS]
+    hall, duty = values[LEGACY_SAMPLE_FIELDS:] or (0, ABSENT)
+    hall_pulses = hall if settings.pins.hall_connected else 0
+    blower = blower_percent(duty) if settings.blower.connected else None
     encoder_counts = None if settings.encoder.kind is EncoderKind.NONE else counts
     if state == STATE_WITHOUT_VALVE:
-        return Sample(t_ms, beam, threshold, paddle, reference, encoder_counts=encoder_counts)
+        return Sample(
+            t_ms,
+            beam,
+            threshold,
+            paddle,
+            reference,
+            encoder_counts=encoder_counts,
+            hall_pulses=hall_pulses,
+            blower_percent=blower,
+        )
     position = steps_to_position(steps, settings.valve)
     pressed = switch == SWITCH_PRESSED if has_home_switch(settings) else None
     return Sample(
@@ -86,6 +148,8 @@ def parse_sample_line(line, settings):
         encoder_counts,
         pressed,
         homing_state,
+        hall_pulses,
+        blower,
     )
 
 
@@ -166,6 +230,11 @@ class SerialInstrumentLink(InstrumentLink):
     def zero_valve(self):
         self._send("ZER")
 
+    def update_calibration(self, settings):
+        self.settings = settings
+        if self._state is LinkState.READY:
+            self._send(calibration_line(settings))
+
     def home_valve(self):
         if not has_encoder(self.settings):
             self._send(f"HOM {homing_steps(self.settings.valve)} 0 0")
@@ -188,6 +257,8 @@ class SerialInstrumentLink(InstrumentLink):
             self._state = LinkState.READY
             if has_valve(self.settings):
                 self._send(limits_line(self.settings.valve))
+            self._send(extras_line(self.settings))
+            self._send(calibration_line(self.settings))
         else:
             return parse_sample_line(line, self.settings)
         return None

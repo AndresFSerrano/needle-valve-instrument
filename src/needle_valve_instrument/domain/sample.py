@@ -24,6 +24,8 @@ class Sample:
     encoder_counts: int | None = None
     switch_pressed: bool | None = None
     homing: HomingState = HomingState.IDLE
+    hall_pulses: int = 0
+    blower_percent: float | None = None
 
     def pulses(self, channel):
         return self.paddle_pulses if channel is FlowChannel.PADDLE else self.reference_pulses
