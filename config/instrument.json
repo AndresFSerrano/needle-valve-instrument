@@ -49,7 +49,7 @@
     "knob_inverted": true
   },
   "front_panel": {
-    "display_connected": true,
+    "display_connected": false,
     "valve_knob_connected": true,
     "valve_knob_channel": 3,
     "valve_knob_inverted": true
