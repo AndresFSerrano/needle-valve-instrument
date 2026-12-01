@@ -8,7 +8,9 @@
     "reference": 3,
     "beam_channel": 0,
     "threshold_channel": 1,
-    "paddle_connected": true
+    "paddle_connected": true,
+    "hall": 5,
+    "hall_connected": true
   },
   "valve": {
     "actuator": "four_phase",
@@ -239,5 +241,16 @@
   },
   "storage": {
     "data_directory": "datos"
+  },
+  "blower": {
+    "connected": true,
+    "pwm_pin": 6,
+    "knob_channel": 2
+  },
+  "front_panel": {
+    "display_connected": true,
+    "buttons_connected": true,
+    "open_pin": 7,
+    "close_pin": 17
   }
 }
