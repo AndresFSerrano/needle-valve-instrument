@@ -564,7 +564,7 @@ def _front(**changes):
     settings = InstrumentSettings()
     pins = replace(settings.pins, hall=5, hall_connected=True)
     blower = BlowerSettings(connected=True, pwm_pin=6, knob_channel=2)
-    panel = FrontPanelSettings(display_connected=True, buttons_connected=True, open_pin=7, close_pin=17)
+    panel = FrontPanelSettings(display_connected=True, valve_knob_connected=True, valve_knob_channel=3)
     return replace(settings, pins=pins, blower=blower, front_panel=panel, **changes)
 
 
@@ -589,10 +589,32 @@ def test_knob_on_sda_collides_with_the_display():
     assert SettingsIssue.DISPLAY_PINS_TAKEN in validate_settings(settings)
 
 
-def test_buttons_cannot_share_a_pin():
+def test_default_valve_knob_on_a5_is_valid_without_the_display():
+    settings = replace(InstrumentSettings(), front_panel=FrontPanelSettings(valve_knob_connected=True))
+    assert validate_settings(settings) == []
+
+
+def test_valve_knob_on_a5_takes_the_display_pins_on_the_uno():
+    panel = FrontPanelSettings(display_connected=True, valve_knob_connected=True, valve_knob_channel=5)
+    assert validate_settings(replace(_front(), front_panel=panel)) == [SettingsIssue.DISPLAY_PINS_TAKEN]
+
+
+def test_valve_knob_cannot_share_the_blower_knob():
     settings = _front()
-    settings = replace(settings, front_panel=replace(settings.front_panel, close_pin=7))
-    assert SettingsIssue.BUTTON_PINS_REPEATED in validate_settings(settings)
+    settings = replace(settings, front_panel=replace(settings.front_panel, valve_knob_channel=2))
+    assert SettingsIssue.VALVE_KNOB_CHANNEL_REPEATED in validate_settings(settings)
+
+
+def test_valve_knob_must_exist_on_the_board():
+    settings = _front()
+    settings = replace(settings, front_panel=replace(settings.front_panel, valve_knob_channel=6))
+    assert SettingsIssue.VALVE_KNOB_CHANNEL_OUT_OF_RANGE in validate_settings(settings)
+
+
+def test_valve_knob_is_ignored_without_a_valve():
+    settings = _front(valve=ValveSettings(actuator=ActuatorKind.NONE))
+    settings = replace(settings, front_panel=replace(settings.front_panel, valve_knob_channel=2))
+    assert SettingsIssue.VALVE_KNOB_CHANNEL_REPEATED not in validate_settings(settings)
 
 
 def front_panel_settings():
@@ -600,7 +622,7 @@ def front_panel_settings():
         InstrumentSettings(),
         pins=PinSettings(hall_connected=True, hall=5),
         blower=BlowerSettings(connected=True, pwm_pin=6, knob_channel=2),
-        front_panel=FrontPanelSettings(display_connected=True, buttons_connected=True, open_pin=7, close_pin=17),
+        front_panel=FrontPanelSettings(display_connected=True, valve_knob_connected=True, valve_knob_channel=3),
     )
 
 
@@ -622,22 +644,33 @@ def test_blower_knob_and_rc_filter_feed_the_driver():
     assert ends[("pin 6 del Arduino", "a9")] is WireRole.BLOWER
     assert ends[("e7", "VR del driver BLDC")] is WireRole.BLOWER
     assert ends[("riel − de arriba (col. 3)", "GND del driver BLDC")] is WireRole.GROUND
-    filters = {component.kind: component.terminals for component in plan.components}
-    assert filters[ComponentKind.RESISTOR_10K] == (Hole("c", 9), Hole("c", 7))
-    assert filters[ComponentKind.CAPACITOR] == (Hole("b", 7), Rail("bottom", "-", 7))
-    assert filters[ComponentKind.POTENTIOMETER] == (Hole("f", 16), Hole("f", 17), Hole("f", 18))
+    filters = {component.label: component.terminals for component in plan.components}
+    assert (Hole("c", 9), Hole("c", 7)) in {component.terminals for component in plan.components}
+    assert filters["10 µF"] == (Hole("b", 7), Rail("bottom", "-", 7))
+    assert filters["Potenciómetro 10 kΩ"] == (Hole("f", 16), Hole("f", 17), Hole("f", 18))
     assert plan.blower
 
 
-def test_buttons_go_to_their_pins_and_ground():
-    ends = wire_ends(wiring_plan(front_panel_settings()))
-    assert ends[("pata de señal del botón Abrir", "pin 7 del Arduino")] is WireRole.BUTTON
-    assert ends[("pata de señal del botón Cerrar", "A3 del Arduino")] is WireRole.BUTTON
-    assert ends[("pata GND del botón Abrir", "pata GND del botón Cerrar")] is WireRole.GROUND
-    assert ends[("otra pata GND del botón Cerrar", "segundo GND del Arduino")] is WireRole.GROUND
+def test_valve_knob_takes_the_top_rails_and_its_analog_input():
+    plan = wiring_plan(front_panel_settings())
+    ends = wire_ends(plan)
+    assert ends[("j25", "riel + de arriba (col. 25)")] is WireRole.POWER
+    assert ends[("j27", "riel − de arriba (col. 27)")] is WireRole.GROUND
+    assert ends[("j26", "A3 del Arduino")] is WireRole.VALVE_KNOB
+    knobs = [component.terminals for component in plan.components if component.kind is ComponentKind.POTENTIOMETER]
+    assert (Hole("f", 25), Hole("f", 26), Hole("f", 27)) in knobs
+    assert plan.valve_knob
     no_valve = replace(front_panel_settings(), valve=ValveSettings(actuator=ActuatorKind.NONE))
-    assert not wiring_plan(no_valve).buttons
-    assert WireRole.BUTTON not in {wire.role for wire in wiring_plan(no_valve).wires}
+    assert not wiring_plan(no_valve).valve_knob
+    assert WireRole.VALVE_KNOB not in {wire.role for wire in wiring_plan(no_valve).wires}
+
+
+def test_valve_knob_alone_bridges_the_rails():
+    panel = FrontPanelSettings(valve_knob_connected=True)
+    settings = replace(InstrumentSettings(), pins=PinSettings(paddle_connected=False), front_panel=panel)
+    wires = {(wire.start, wire.end) for wire in wiring_plan(settings).wires}
+    assert (Rail("bottom", "+", 1), Rail("top", "+", 1)) in wires
+    assert (Rail("bottom", "-", 2), Rail("top", "-", 2)) in wires
 
 
 def test_display_uses_i2c_pins_and_rails():

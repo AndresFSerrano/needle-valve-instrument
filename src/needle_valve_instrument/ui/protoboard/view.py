@@ -13,7 +13,6 @@ from needle_valve_instrument.ui.protoboard.parts import (
     draw_blower_supply,
     draw_board_components,
     draw_breadboard,
-    draw_buttons,
     draw_display,
     draw_driver,
     draw_encoder,
@@ -43,10 +42,12 @@ ROLE_COLORS = {
     WireRole.HALL: "#8cc63f",
     WireRole.KNOB: "#607d8b",
     WireRole.BLOWER: "#00897b",
-    WireRole.BUTTON: "#a8a020",
+    WireRole.VALVE_KNOB: "#5c6bc0",
     WireRole.DISPLAY: "#c2185b",
 }
 DIM_ALPHA = 42
+BLOWER_KNOB_COLUMN = 16
+VALVE_KNOB_COLUMN = 25
 WIRE_WIDTH = 4.6
 SELECTED_WIDTH = 6.6
 CAP_RADIUS = 9.5
@@ -168,15 +169,15 @@ class ProtoboardView(QWidget):
         if self.plan.hall:
             draw_hall_sensor(painter, bench.hall_angle if bench else 0.0)
         if self.plan.blower:
-            draw_potentiometer(painter, bench.knob_percent if bench else None)
+            draw_potentiometer(painter, BLOWER_KNOB_COLUMN, bench.knob_percent if bench else None)
             draw_filter(painter)
             draw_blower_supply(painter)
             draw_blower_driver(painter)
             draw_blower(painter)
         if self.plan.display:
             draw_display(painter)
-        if self.plan.buttons:
-            draw_buttons(painter)
+        if self.plan.valve_knob:
+            draw_potentiometer(painter, VALVE_KNOB_COLUMN, bench.valve_knob_percent if bench else None)
 
     def _draw_wires(self, painter):
         now_ms = self.clock.elapsed()

@@ -157,7 +157,7 @@ class SettingsPanel(QWidget):
         self.hall_connected = QCheckBox("YF-S201")
         self.valve_connected = QCheckBox("Motor y válvula")
         self.encoder_connected = QCheckBox("Encoder")
-        self.buttons_connected = QCheckBox("Botones de la válvula")
+        self.valve_knob_connected = QCheckBox("Potenciómetro de la válvula")
         self.blower_connected = QCheckBox("Soplador")
         self.display_connected = QCheckBox("Pantalla 16x2 I2C")
         checks = (
@@ -165,7 +165,7 @@ class SettingsPanel(QWidget):
             self.hall_connected,
             self.valve_connected,
             self.encoder_connected,
-            self.buttons_connected,
+            self.valve_knob_connected,
             self.blower_connected,
             self.display_connected,
         )
@@ -194,20 +194,21 @@ class SettingsPanel(QWidget):
         return group
 
     def _build_front_group(self):
-        group = QGroupBox("Soplador y botones")
+        group = QGroupBox("Potenciómetros")
         form = QFormLayout(group)
         self.front_form = form
         self.blower_pin = _int_spin(0, 53)
         self.knob_channel = _int_spin(0, 15)
         self.knob_channel.setPrefix("A")
-        self.open_pin = PinSpinBox(69, 14)
-        self.close_pin = PinSpinBox(69, 14)
+        self.valve_knob_channel = _int_spin(0, 15)
+        self.valve_knob_channel.setPrefix("A")
         form.addRow("Pin PWM del soplador", self.blower_pin)
         form.addRow("Potenciómetro", self.knob_channel)
         self.knob_inverted = QCheckBox("Invertir potenciómetro")
         form.addRow("", self.knob_inverted)
-        form.addRow("Botón de abrir", self.open_pin)
-        form.addRow("Botón de cerrar", self.close_pin)
+        form.addRow("Potenciómetro de la válvula", self.valve_knob_channel)
+        self.valve_knob_inverted = QCheckBox("Invertir potenciómetro de la válvula")
+        form.addRow("", self.valve_knob_inverted)
         return group
 
     def _build_valve_group(self):
@@ -372,8 +373,7 @@ class SettingsPanel(QWidget):
         self.encoder_b.setValue(encoder.pin_b)
         self.encoder_counts.setValue(encoder.counts_per_turn)
         analog_base = board_profile(settings.board.fqbn).analog_base
-        for spin in (self.hall_pin, self.open_pin, self.close_pin):
-            spin.set_analog_base(analog_base)
+        self.hall_pin.set_analog_base(analog_base)
         self.hall_connected.setChecked(settings.pins.hall_connected)
         self.hall_pin.setValue(settings.pins.hall)
         self.blower_connected.setChecked(settings.blower.connected)
@@ -381,10 +381,10 @@ class SettingsPanel(QWidget):
         self.knob_channel.setValue(settings.blower.knob_channel)
         self.knob_inverted.setChecked(settings.blower.knob_inverted)
         panel = settings.front_panel
-        self.buttons_connected.setChecked(panel.buttons_connected)
+        self.valve_knob_connected.setChecked(panel.valve_knob_connected)
         self.display_connected.setChecked(panel.display_connected)
-        self.open_pin.setValue(panel.open_pin)
-        self.close_pin.setValue(panel.close_pin)
+        self.valve_knob_channel.setValue(panel.valve_knob_channel)
+        self.valve_knob_inverted.setChecked(panel.valve_knob_inverted)
         self.encoder_inverted.setChecked(encoder.inverted)
         measurement = settings.measurement
         self.run_channel.select(measurement.run_channel)
@@ -423,14 +423,14 @@ class SettingsPanel(QWidget):
         self.control_group.setVisible(valve)
         self.encoder_connected.setVisible(valve)
         self.encoder_group.setVisible(valve and self.encoder_connected.isChecked())
-        self.buttons_connected.setVisible(valve)
+        self.valve_knob_connected.setVisible(valve)
         blower = self.blower_connected.isChecked()
-        buttons = valve and self.buttons_connected.isChecked()
+        valve_knob = valve and self.valve_knob_connected.isChecked()
         for row in (self.blower_pin, self.knob_channel, self.knob_inverted):
             self.front_form.setRowVisible(row, blower)
-        for row in (self.open_pin, self.close_pin):
-            self.front_form.setRowVisible(row, buttons)
-        self.front_group.setVisible(blower or buttons)
+        for row in (self.valve_knob_channel, self.valve_knob_inverted):
+            self.front_form.setRowVisible(row, valve_knob)
+        self.front_group.setVisible(blower or valve_knob)
 
     def refresh_ports(self):
         current = self.port.currentText()
@@ -487,9 +487,9 @@ class SettingsPanel(QWidget):
         )
         front_panel = FrontPanelSettings(
             self.display_connected.isChecked(),
-            valve_connected and self.buttons_connected.isChecked(),
-            self.open_pin.value(),
-            self.close_pin.value(),
+            valve_connected and self.valve_knob_connected.isChecked(),
+            self.valve_knob_channel.value(),
+            self.valve_knob_inverted.isChecked(),
         )
         motor = MotorSettings(
             tuple(spin.value() for spin in self.motor_pins),

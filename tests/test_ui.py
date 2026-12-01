@@ -786,4 +786,13 @@ def test_bench_turns_the_knob_with_the_blower_reading():
     sample = replace(bench_sample(None, None), blower_percent=75.0)
     assert advance_bench(BenchState(), sample, settings).knob_percent == 75.0
     inverted = replace(settings, blower=replace(settings.blower, knob_inverted=True))
-    assert advance_bench(BenchState(), sample, inverted).knob_percent == 25.0
+    assert advance_bench(BenchState(), sample, inverted).knob_percent == 75.0
+
+
+def test_bench_turns_the_valve_knob_with_the_opening():
+    settings = InstrumentSettings()
+    sample = replace(bench_sample(None, None), valve_position=3.0)
+    assert advance_bench(BenchState(), sample, settings).valve_knob_percent == 30.0
+    panel = replace(settings.front_panel, valve_knob_connected=True, valve_knob_inverted=True)
+    assert advance_bench(BenchState(), sample, replace(settings, front_panel=panel)).valve_knob_percent == 30.0
+    assert advance_bench(BenchState(), replace(sample, valve_position=None), settings).valve_knob_percent is None

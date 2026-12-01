@@ -63,8 +63,8 @@ class SettingsIssue(Enum):
     BLOWER_PIN_REPEATED = "El pin del soplador no puede coincidir con otro"
     BLOWER_PIN_WITHOUT_PWM = "El pin del soplador no tiene PWM en esta placa"
     KNOB_CHANNEL_REPEATED = "El potenciómetro no puede usar una entrada analógica ocupada"
-    BUTTON_PINS_REPEATED = "Los pines de los botones no pueden repetirse ni coincidir con otros"
-    BUTTON_PIN_OUT_OF_RANGE = "La placa no tiene alguno de los pines de los botones"
+    VALVE_KNOB_CHANNEL_REPEATED = "El potenciómetro de la válvula no puede usar una entrada analógica ocupada"
+    VALVE_KNOB_CHANNEL_OUT_OF_RANGE = "La placa no tiene la entrada analógica del potenciómetro de la válvula"
     DISPLAY_PINS_TAKEN = "La pantalla usa SDA y SCL, que ya tienen otra parte"
 
 
@@ -196,9 +196,9 @@ class BlowerSettings:
 @dataclass(frozen=True)
 class FrontPanelSettings:
     display_connected: bool = False
-    buttons_connected: bool = False
-    open_pin: int = 7
-    close_pin: int = 17
+    valve_knob_connected: bool = False
+    valve_knob_channel: int = 5
+    valve_knob_inverted: bool = False
 
 
 @dataclass(frozen=True)
@@ -329,8 +329,8 @@ def pulse_pins(settings):
     return used
 
 
-def has_buttons(settings):
-    return has_valve(settings) and settings.front_panel.buttons_connected
+def has_valve_knob(settings):
+    return has_valve(settings) and settings.front_panel.valve_knob_connected
 
 
 def validate_settings(settings):
@@ -384,13 +384,14 @@ def _front_issues(settings, profile):
         if blower.knob_channel >= profile.analog_channels:
             issues.append(SettingsIssue.ANALOG_CHANNEL_OUT_OF_RANGE)
         occupied.extend((blower.pwm_pin, knob))
-    if has_buttons(settings):
-        buttons = (settings.front_panel.open_pin, settings.front_panel.close_pin)
-        if buttons[0] == buttons[1] or set(buttons).intersection(occupied):
-            issues.append(SettingsIssue.BUTTON_PINS_REPEATED)
-        if any(pin not in profile.io_pins for pin in buttons):
-            issues.append(SettingsIssue.BUTTON_PIN_OUT_OF_RANGE)
-        occupied.extend(buttons)
+    if has_valve_knob(settings):
+        channel = settings.front_panel.valve_knob_channel
+        knob = profile.analog_pin(channel)
+        if knob in occupied:
+            issues.append(SettingsIssue.VALVE_KNOB_CHANNEL_REPEATED)
+        if not 0 <= channel < profile.analog_channels:
+            issues.append(SettingsIssue.VALVE_KNOB_CHANNEL_OUT_OF_RANGE)
+        occupied.append(knob)
     if settings.front_panel.display_connected and set(profile.i2c_pins).intersection(occupied):
         issues.append(SettingsIssue.DISPLAY_PINS_TAKEN)
     return issues

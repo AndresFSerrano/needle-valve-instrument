@@ -9,13 +9,14 @@ const unsigned long REPORT_INTERVAL_MS = 10;
 const unsigned long MIN_BLOCKED_US = 300;
 const unsigned long ENCODER_GRACE_MS = 200;
 const byte LINE_CAPACITY = 72;
-const char HELLO_LINE[] = "HELLO needle-valve-instrument 11";
+const char HELLO_LINE[] = "HELLO needle-valve-instrument 12";
 const unsigned long BLOWER_INTERVAL_MS = 20;
 const byte KNOB_READINGS = 8;
 const byte KNOB_SCALE_BITS = 4;
 const long KNOB_SMOOTHING = 8;
 const int KNOB_DEADBAND = 3;
-const unsigned long BUTTON_SETTLE_MS = 30;
+const int VALVE_KNOB_DEADBAND = 10;
+const int KNOB_FULL_SCALE = 1023;
 const unsigned long RATE_SLOT_MS = 250;
 const byte RATE_SLOTS = 5;
 const unsigned long DISPLAY_INTERVAL_MS = 500;
@@ -40,25 +41,17 @@ bool replaying = false;
 int hallPin = -1;
 int blowerPin = -1;
 int knobChannel = -1;
-int openButtonPin = -1;
-int closeButtonPin = -1;
+int valveKnobChannel = -1;
 bool displayWanted = false;
 bool knobInverted = false;
-long stepsPerPosition = 0;
+bool valveKnobInverted = false;
 int blowerDuty = -1;
 long knobFiltered = -1;
+long valveKnobFiltered = -1;
+int valveKnobApplied = -1;
 unsigned long lastBlowerMs = 0;
+unsigned long lastValveKnobMs = 0;
 long pulsesPerLiter[3] = {0, 0, 0};
-
-struct Button {
-  int pin;
-  bool level;
-  bool candidate;
-  unsigned long sinceMs;
-};
-
-Button openButton = {-1, HIGH, HIGH, 0};
-Button closeButton = {-1, HIGH, HIGH, 0};
 
 LcdDisplay display;
 unsigned long rateCounts[3][RATE_SLOTS];
@@ -223,13 +216,11 @@ void configureHall(int pin) {
   interrupts();
 }
 
-void configureButton(Button& button, int pin) {
-  button.pin = pin;
-  button.level = HIGH;
-  button.candidate = HIGH;
-  if (pin >= 0) {
-    pinMode(pin, INPUT_PULLUP);
-  }
+void configureValveKnob(int channel, bool inverted) {
+  valveKnobChannel = channel;
+  valveKnobInverted = inverted;
+  valveKnobFiltered = -1;
+  valveKnobApplied = -1;
 }
 
 void configureBlower(int pin, int channel) {
@@ -252,22 +243,17 @@ void configureDisplay(bool wanted) {
   displayWanted = wanted && display.ready();
 }
 
-bool handleExtras() {
-  int hall, blower, knob, openPin, closePin, lcd;
-  int inverted = 0;
-  long steps;
-  if (sscanf(line, "EXT %d %d %d %d %d %d %ld %d", &hall, &blower, &knob, &openPin, &closePin, &lcd, &steps,
-             &inverted) < 7) {
+bool handlePanel() {
+  int hall, blower, knob, valveKnob, lcd, inverted, valveInverted;
+  if (sscanf(line, "PNL %d %d %d %d %d %d %d", &hall, &blower, &knob, &valveKnob, &lcd, &inverted, &valveInverted) !=
+      7) {
     return false;
   }
   knobInverted = inverted == 1;
-  knobFiltered = -1;
   configureHall(hall);
   configureBlower(blower, knob);
-  configureButton(openButton, openPin);
-  configureButton(closeButton, closePin);
+  configureValveKnob(valveKnob, valveInverted == 1);
   configureDisplay(lcd == 1);
-  stepsPerPosition = labs(steps);
   return true;
 }
 
@@ -286,7 +272,7 @@ int storedSlot() {
   if (strncmp(line, "CFG ", 4) == 0) {
     return 0;
   }
-  if (strncmp(line, "EXT ", 4) == 0) {
+  if (strncmp(line, "PNL ", 4) == 0) {
     return 1;
   }
   if (strncmp(line, "CAL ", 4) == 0) {
@@ -451,7 +437,7 @@ void handleLine() {
   } else if (sscanf(line, "LIM %ld %ld", &target, &stall) == 2) {
     travelSteps = labs(target);
     endZoneSteps = labs(stall);
-  } else if (!handleExtras() && !handleCalibration() && !handleConfiguration()) {
+  } else if (!handlePanel() && !handleCalibration() && !handleConfiguration()) {
     Serial.println(F("ERR"));
     return;
   }
@@ -519,17 +505,21 @@ void report(unsigned long now) {
   Serial.println(blowerDuty);
 }
 
+long smoothKnob(int channel, long filtered) {
+  long reading = 0;
+  for (byte i = 0; i < KNOB_READINGS; i++) {
+    reading += analogRead(channel);
+  }
+  reading = (reading << KNOB_SCALE_BITS) / KNOB_READINGS;
+  return filtered < 0 ? reading : filtered + (reading - filtered) / KNOB_SMOOTHING;
+}
+
 void driveBlower(unsigned long now) {
   if (blowerPin < 0 || knobChannel < 0 || now - lastBlowerMs < BLOWER_INTERVAL_MS) {
     return;
   }
   lastBlowerMs = now;
-  long reading = 0;
-  for (byte i = 0; i < KNOB_READINGS; i++) {
-    reading += analogRead(knobChannel);
-  }
-  reading = (reading << KNOB_SCALE_BITS) / KNOB_READINGS;
-  knobFiltered = knobFiltered < 0 ? reading : knobFiltered + (reading - knobFiltered) / KNOB_SMOOTHING;
+  knobFiltered = smoothKnob(knobChannel, knobFiltered);
   int duty = constrain((knobFiltered >> KNOB_SCALE_BITS) >> 2, 0, 255);
   if (knobInverted) {
     duty = 255 - duty;
@@ -541,41 +531,26 @@ void driveBlower(unsigned long now) {
   }
 }
 
-bool pressed(Button& button, unsigned long now) {
-  if (button.pin < 0) {
-    return false;
-  }
-  bool current = digitalRead(button.pin);
-  if (current != button.candidate) {
-    button.candidate = current;
-    button.sinceMs = now;
-    return false;
-  }
-  if (current == button.level || now - button.sinceMs < BUTTON_SETTLE_MS) {
-    return false;
-  }
-  button.level = current;
-  return current == LOW;
-}
-
-void stepValve(int towardOpening) {
-  if (stepsPerPosition <= 0 || homing == HOMING_SEARCHING) {
+void followValveKnob(unsigned long now) {
+  if (valveKnobChannel < 0 || now - lastValveKnobMs < BLOWER_INTERVAL_MS) {
     return;
   }
-  long opening = -closingDirection * valve->position();
-  long target = opening + towardOpening * stepsPerPosition;
-  long limit = travelSteps > 0 ? travelSteps : target;
-  target = constrain(target, 0L, limit);
-  valve->moveTo(-closingDirection * target);
-}
-
-void readButtons(unsigned long now) {
-  if (pressed(openButton, now)) {
-    stepValve(1);
+  lastValveKnobMs = now;
+  valveKnobFiltered = smoothKnob(valveKnobChannel, valveKnobFiltered);
+  int value = constrain(valveKnobFiltered >> KNOB_SCALE_BITS, 0, KNOB_FULL_SCALE);
+  if (valveKnobInverted) {
+    value = KNOB_FULL_SCALE - value;
   }
-  if (pressed(closeButton, now)) {
-    stepValve(-1);
+  if (valveKnobApplied < 0 || homing == HOMING_SEARCHING || travelSteps <= 0) {
+    valveKnobApplied = value;
+    return;
   }
+  if (abs(value - valveKnobApplied) <= VALVE_KNOB_DEADBAND) {
+    return;
+  }
+  valveKnobApplied = value;
+  long opening = (long)value * travelSteps / KNOB_FULL_SCALE;
+  valve->moveTo(-closingDirection * opening);
 }
 
 void sampleRates(unsigned long now) {
@@ -682,7 +657,7 @@ void loop() {
   watchHomeSwitch();
   unsigned long now = millis();
   driveBlower(now);
-  readButtons(now);
+  followValveKnob(now);
   sampleRates(now);
   composeDisplay(now);
   if (configured && now - lastReportMs >= REPORT_INTERVAL_MS) {

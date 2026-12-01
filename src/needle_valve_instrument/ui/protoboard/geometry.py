@@ -10,7 +10,7 @@ from needle_valve_instrument.domain.wiring import (
     Rail,
 )
 
-CANVAS_RECT = QRectF(-340.0, -40.0, 1620.0, 1090.0)
+CANVAS_RECT = QRectF(-354.0, -54.0, 1634.0, 1104.0)
 COLUMNS = 30
 COLUMN_START = 110.0
 COLUMN_STEP = 22.0
@@ -90,14 +90,6 @@ DISPLAY_PINS = {
     "SDA": QPointF(-48.0, 518.0),
     "SCL": QPointF(-48.0, 540.0),
 }
-BUTTON_CENTERS = {Device.OPEN_BUTTON: QPointF(-190.0, 840.0), Device.CLOSE_BUTTON: QPointF(-80.0, 840.0)}
-BUTTON_LEGS = {
-    (Device.OPEN_BUTTON, "señal"): QPointF(15.0, -40.0),
-    (Device.OPEN_BUTTON, "GND"): QPointF(-15.0, -40.0),
-    (Device.CLOSE_BUTTON, "GND"): QPointF(-15.0, -40.0),
-    (Device.CLOSE_BUTTON, "GND B"): QPointF(15.0, 40.0),
-    (Device.CLOSE_BUTTON, "señal"): QPointF(-15.0, 40.0),
-}
 DRIVER_PINS = {ActuatorKind.STEP_DIR: STEP_DIR_PINS, ActuatorKind.FOUR_PHASE: FOUR_PHASE_PINS}
 
 
@@ -160,8 +152,6 @@ def _device_point(terminal, actuator):
         return BLOWER_INPUT
     if terminal.device is Device.DISPLAY:
         return DISPLAY_PINS[terminal.name]
-    if terminal.device in BUTTON_CENTERS:
-        return BUTTON_CENTERS[terminal.device] + BUTTON_LEGS[(terminal.device, terminal.name)]
     if terminal.name == DRIVER_OUTPUTS:
         return DRIVER_OUTPUT
     return driver_pin_point(terminal.name, actuator)

@@ -33,7 +33,6 @@ from needle_valve_instrument.domain.settings import (
 from needle_valve_instrument.domain.valve import (
     end_zone_steps,
     homing_backoff_steps,
-    steps_per_position,
     steps_per_turn,
     travel_steps,
 )
@@ -44,7 +43,7 @@ from needle_valve_instrument.infrastructure.serial_instrument_link import (
     SerialInstrumentLink,
     calibration_line,
     configuration_line,
-    extras_line,
+    panel_line,
     parse_sample_line,
 )
 from needle_valve_instrument.infrastructure.simulated_instrument_link import SimulatedInstrumentLink
@@ -154,7 +153,7 @@ def test_handshake_sends_configuration_and_becomes_ready():
     travel = travel_steps(settings.valve)
     assert connection.written[-3:] == [
         f"LIM {travel} {end_zone_steps(settings.valve)}\n",
-        f"EXT -1 -1 -1 -1 -1 0 {round(steps_per_position(settings.valve))} 0\n",
+        "PNL -1 -1 -1 -1 0 0 0\n",
         "CAL 0 0 0\n",
     ]
     assert end_zone_steps(settings.valve) == round(0.03 * travel)
@@ -502,14 +501,33 @@ def front_settings():
         settings,
         pins=replace(settings.pins, hall=5, hall_connected=True),
         blower=BlowerSettings(connected=True, pwm_pin=6, knob_channel=2),
-        front_panel=FrontPanelSettings(display_connected=True, buttons_connected=True, open_pin=7, close_pin=17),
+        front_panel=FrontPanelSettings(display_connected=True, valve_knob_connected=True, valve_knob_channel=3),
     )
 
 
-def test_extras_line_carries_hall_blower_buttons_and_display():
+def test_panel_line_carries_hall_blower_valve_knob_and_display():
+    assert panel_line(front_settings()) == "PNL 5 6 2 3 1 0 0"
+
+
+def test_panel_line_leaves_out_the_valve_knob_without_a_valve():
+    settings = replace(front_settings(), valve=ValveSettings(actuator=ActuatorKind.NONE))
+    assert panel_line(settings) == "PNL 5 6 2 -1 1 0 0"
+
+
+def test_panel_line_flags_an_inverted_valve_knob():
     settings = front_settings()
-    steps = round(steps_per_position(settings.valve))
-    assert extras_line(settings) == f"EXT 5 6 2 7 17 1 {steps} 0"
+    settings = replace(settings, front_panel=replace(settings.front_panel, valve_knob_inverted=True))
+    assert panel_line(settings) == "PNL 5 6 2 3 1 0 1"
+
+
+def test_old_button_keys_still_load(tmp_path):
+    shared = tmp_path / "instrument.json"
+    shared.write_text(
+        '{"front_panel": {"display_connected": true, "buttons_connected": true, "open_pin": 7, "close_pin": 17}}',
+        encoding="utf-8",
+    )
+    loaded = JsonSettingsStore(tmp_path / "settings.json", shared).load()
+    assert loaded.front_panel == FrontPanelSettings(display_connected=True)
 
 
 def test_calibration_line_sends_pulses_per_liter_and_the_nominal_hall_factor():
@@ -542,7 +560,7 @@ def test_front_panel_settings_round_trip(tmp_path):
     assert loaded.pins.hall_connected
 
 
-def test_extras_line_flags_an_inverted_knob():
+def test_panel_line_flags_an_inverted_knob():
     settings = front_settings()
     settings = replace(settings, blower=replace(settings.blower, knob_inverted=True))
-    assert extras_line(settings).endswith(" 1")
+    assert panel_line(settings) == "PNL 5 6 2 3 1 1 0"

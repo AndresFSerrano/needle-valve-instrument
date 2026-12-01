@@ -2,7 +2,7 @@ from PySide6.QtCore import QPointF
 from PySide6.QtGui import QPainterPath
 
 from needle_valve_instrument.domain.wiring import Device, DeviceTerminal, Hole, Rail, WireRole
-from needle_valve_instrument.ui.protoboard.geometry import DIGITAL_HEADER_Y, terminal_point
+from needle_valve_instrument.ui.protoboard.geometry import terminal_point
 
 CORNER_RADIUS = 8.0
 LED_LONG_LANE = (812.0, 36.0)
@@ -28,13 +28,10 @@ BRIDGE_LIFT = 11.0
 DIRECT_FLOW_LANES = {"rojo": (955.0, POWER_BOTTOM_Y), "negro": (945.0, GROUND_BOTTOM_Y), "amarillo": (935.0, 470.0)}
 SUPPLY_FENCE = {WireRole.POWER: (428.0, -316.0, POWER_BOTTOM_Y), WireRole.GROUND: (436.0, -302.0, GROUND_BOTTOM_Y)}
 KNOB_LANE = (-30.0, -328.0, 1022.0)
+VALVE_KNOB_LANE = (-42.0, -342.0, 1036.0)
 BLOWER_TOP_LANES_Y = {"VR": -18.0, "GND": -6.0}
 PWM_LANE_Y = 503.0
 HALL_LANE_Y = 520.0
-BUTTON_TOP_LANE_Y = 696.0
-BUTTON_BOTTOM_LANE_Y = 1036.0
-BUTTON_BRIDGE_LANE_Y = 782.0
-BUTTON_GROUND_LANE_Y = 1014.0
 
 
 def _is_on_board(terminal):
@@ -56,6 +53,8 @@ def wire_route(wire, actuator):
         return _route_to_encoder(wire, start, end)
     if wire.role is WireRole.KNOB:
         return _around_outside(start, end, KNOB_LANE)
+    if wire.role is WireRole.VALVE_KNOB:
+        return _around_outside(start, end, VALVE_KNOB_LANE)
     if _is_device(wire.end, Device.BLOWER_DRIVER) and _is_on_board(wire.start):
         return _through_lane(start, end, BLOWER_TOP_LANES_Y[wire.end.name])
     if _is_device(wire.start, Device.ARDUINO) and wire.role is WireRole.BLOWER:
@@ -64,13 +63,6 @@ def wire_route(wire, actuator):
         return _route_from_hall(wire, start, end)
     if _is_device(wire.start, Device.DISPLAY):
         return [start, QPointF(end.x(), start.y()), end]
-    if wire.role is WireRole.BUTTON:
-        lane_y = BUTTON_TOP_LANE_Y if end.y() == DIGITAL_HEADER_Y else BUTTON_BOTTOM_LANE_Y
-        return _through_lane(start, end, lane_y)
-    if _is_device(wire.start, Device.OPEN_BUTTON):
-        return _through_lane(start, end, BUTTON_BRIDGE_LANE_Y)
-    if _is_device(wire.start, Device.CLOSE_BUTTON):
-        return _through_lane(start, end, BUTTON_GROUND_LANE_Y)
     if _is_device(wire.end, Device.ARDUINO):
         return _route_to_arduino(wire, start, end)
     if _is_device(wire.end, Device.LED):

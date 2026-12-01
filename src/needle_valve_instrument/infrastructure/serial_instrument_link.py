@@ -9,10 +9,10 @@ from needle_valve_instrument.domain.settings import (
     ActuatorKind,
     EncoderKind,
     FlowChannel,
-    has_buttons,
     has_encoder,
     has_home_switch,
     has_valve,
+    has_valve_knob,
 )
 from needle_valve_instrument.domain.valve import (
     closing_direction,
@@ -21,7 +21,6 @@ from needle_valve_instrument.domain.valve import (
     homing_steps,
     position_to_steps,
     stall_steps,
-    steps_per_position,
     steps_to_position,
     travel_steps,
 )
@@ -66,22 +65,21 @@ def configuration_line(settings):
     return "CFG " + " ".join(str(value) for value in values)
 
 
-def extras_line(settings):
+def panel_line(settings):
     pins = settings.pins
     blower = settings.blower
     panel = settings.front_panel
-    buttons = has_buttons(settings)
+    valve_knob = has_valve_knob(settings)
     values = [
         pins.hall if pins.hall_connected else ABSENT,
         blower.pwm_pin if blower.connected else ABSENT,
         blower.knob_channel if blower.connected else ABSENT,
-        panel.open_pin if buttons else ABSENT,
-        panel.close_pin if buttons else ABSENT,
+        panel.valve_knob_channel if valve_knob else ABSENT,
         1 if panel.display_connected else 0,
-        round(steps_per_position(settings.valve)) if has_valve(settings) else 0,
         1 if blower.connected and blower.knob_inverted else 0,
+        1 if valve_knob and panel.valve_knob_inverted else 0,
     ]
-    return "EXT " + " ".join(str(value) for value in values)
+    return "PNL " + " ".join(str(value) for value in values)
 
 
 def _pulses_per_liter(calibration, nominal_ml=0.0):
@@ -258,7 +256,7 @@ class SerialInstrumentLink(InstrumentLink):
             self._state = LinkState.READY
             if has_valve(self.settings):
                 self._send(limits_line(self.settings.valve))
-            self._send(extras_line(self.settings))
+            self._send(panel_line(self.settings))
             self._send(calibration_line(self.settings))
         else:
             return parse_sample_line(line, self.settings)

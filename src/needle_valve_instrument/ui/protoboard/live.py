@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from needle_valve_instrument.domain.valve import closing_direction, encoder_turns, steps_to_turns
+from needle_valve_instrument.domain.valve import closing_direction, encoder_turns, opening_percent, steps_to_turns
 
 PULSES_PER_ROTOR_TURN = 48
 GLOW_MS = 150
@@ -47,6 +47,7 @@ class BenchState:
     changed: frozenset = frozenset()
     hall_angle: float = 0.0
     knob_percent: float | None = None
+    valve_knob_percent: float | None = None
 
 
 def turns_to_degrees(turns):
@@ -111,10 +112,10 @@ def changed_signals(previous, sample):
     return frozenset(changed)
 
 
-def knob_percent(sample, blower):
-    if sample.blower_percent is None:
+def valve_knob_percent(sample, valve):
+    if sample.valve_position is None:
         return None
-    return 100.0 - sample.blower_percent if blower.knob_inverted else sample.blower_percent
+    return max(0.0, min(100.0, opening_percent(sample.valve_position, valve)))
 
 
 def advance_bench(bench, sample, settings):
@@ -136,7 +137,8 @@ def advance_bench(bench, sample, settings):
         bool(sample.switch_pressed),
         changed_signals(previous, sample),
         pulses_to_degrees(sample.hall_pulses),
-        knob_percent(sample, settings.blower),
+        sample.blower_percent,
+        valve_knob_percent(sample, valve),
     )
 
 

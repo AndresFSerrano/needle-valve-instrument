@@ -4,7 +4,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainterPath, QPen
 
 from needle_valve_instrument.domain.settings import ActuatorKind
-from needle_valve_instrument.domain.wiring import DRIVER_OUTPUTS, Device, encoder_signal_names
+from needle_valve_instrument.domain.wiring import DRIVER_OUTPUTS, encoder_signal_names
 from needle_valve_instrument.ui.protoboard.geometry import (
     ANALOG_X,
     BLOWER_CENTER,
@@ -14,7 +14,6 @@ from needle_valve_instrument.ui.protoboard.geometry import (
     BLOWER_SUPPLY_RECT,
     BLOWER_SUPPLY_TERMINALS,
     BOARD_RECT,
-    BUTTON_CENTERS,
     COLUMN_STEP,
     COLUMNS,
     DIGITAL_EXTRA_X,
@@ -229,7 +228,9 @@ def draw_board_components(painter):
     draw_resistor(painter, *bottom_resistor, BANDS_10K, "", 26.0, 0.32)
     draw_resistor(painter, *parallel_resistor, BANDS_10K, "", 20.0, 0.62)
     draw_resistor_label(painter, QPointF(column_x(20) - 10, ROW_Y["a"] + 14), "2 × 10 kΩ")
-    draw_resistor(painter, *top_resistor, BANDS_220, "220 Ω")
+    draw_resistor(painter, *top_resistor, BANDS_220, "")
+    label = QRectF(column_x(28) + 6, BOARD_RECT.top(), 48, 15)
+    _text(painter, label, "220 Ω", 11, INK, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, True)
 
 
 def draw_arduino(painter, name):
@@ -581,10 +582,10 @@ def _knob_tip(knob, percent, length):
     return QPointF(knob.x() + length * math.sin(radians), knob.y() - length * math.cos(radians))
 
 
-def draw_potentiometer(painter, percent=None):
-    left = column_x(16)
-    right = column_x(18)
-    for x in (left, column_x(17), right):
+def draw_potentiometer(painter, first_column, percent=None):
+    left = column_x(first_column)
+    right = column_x(first_column + 2)
+    for x in (left, column_x(first_column + 1), right):
         _box(painter, QRectF(x - 2.5, ROW_Y["f"] - 4, 5, 10), METAL, None, 1)
     rect = QRectF(left - 13, ROW_Y["f"] + 2, right - left + 26, 30)
     _shadow(painter, rect, 3)
@@ -601,8 +602,15 @@ def draw_potentiometer(painter, percent=None):
     label = QRectF(rect.left() + 2, rect.top(), rect.width() - 28, rect.height())
     _text(painter, label, "10 k", 11, "#ffffff", bold=True)
     if percent is not None:
-        reading = QRectF(rect.left(), rect.bottom() + 2, rect.width(), 16)
-        _text(painter, reading, f"{percent:.0f} %", 11, INK, bold=True)
+        _draw_reading_pill(painter, QPointF(rect.center().x(), rect.bottom() + 11), f"{percent:.0f} %")
+
+
+def _draw_reading_pill(painter, center, text):
+    pill = QRectF(center.x() - 22, center.y() - 8, 44, 16)
+    painter.setPen(QPen(QColor("#0f1012"), 1))
+    painter.setBrush(_vertical_gradient(pill, "#3a3d42", "#1f2125"))
+    painter.drawRoundedRect(pill, 8, 8)
+    _text(painter, pill, text, 11, "#ffffff", bold=True)
 
 
 def draw_filter(painter):
@@ -719,22 +727,3 @@ def draw_display(painter):
     for name, point in DISPLAY_PINS.items():
         _box(painter, QRectF(rect.right() - 2, point.y() - 3, point.x() - rect.right() + 2, 6), GOLD, None, 1)
         _text(painter, QRectF(rect.right() - 44, point.y() - 8, 38, 16), name, 9, "#ffffff", align, True)
-
-
-BUTTON_STYLES = {Device.OPEN_BUTTON: ("Abrir", "#2fa35a"), Device.CLOSE_BUTTON: ("Cerrar", "#d9363e")}
-
-
-def draw_buttons(painter):
-    for device, center in BUTTON_CENTERS.items():
-        label, color = BUTTON_STYLES[device]
-        painter.setPen(QPen(QColor(METAL), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        for dx in (-15.0, 15.0):
-            painter.drawLine(QPointF(center.x() + dx, center.y() - 40), QPointF(center.x() + dx, center.y() + 40))
-        body = QRectF(center.x() - 22, center.y() - 22, 44, 44)
-        _shadow(painter, body, 4)
-        _box(painter, body, "#2b2e33", "#000000", 4)
-        painter.setPen(QPen(QColor("#000000"), 1))
-        painter.setBrush(_vertical_gradient(body, QColor(color).lighter(130).name(), color))
-        painter.drawEllipse(center, 13, 13)
-        align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        _text(painter, QRectF(center.x() - 86, center.y() - 10, 58, 20), label, 13, INK, align, True)
