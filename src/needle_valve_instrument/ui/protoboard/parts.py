@@ -4,23 +4,32 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainterPath, QPen
 
 from needle_valve_instrument.domain.settings import ActuatorKind
-from needle_valve_instrument.domain.wiring import encoder_signal_names
+from needle_valve_instrument.domain.wiring import DRIVER_OUTPUTS, Device, encoder_signal_names
 from needle_valve_instrument.ui.protoboard.geometry import (
     ANALOG_X,
+    BLOWER_CENTER,
+    BLOWER_DRIVER_PINS,
+    BLOWER_DRIVER_RECT,
+    BLOWER_INPUT,
+    BLOWER_SUPPLY_RECT,
+    BLOWER_SUPPLY_TERMINALS,
     BOARD_RECT,
+    BUTTON_CENTERS,
     COLUMN_STEP,
     COLUMNS,
     DIGITAL_EXTRA_X,
     DIGITAL_HEADER_Y,
     DIGITAL_X,
+    DISPLAY_PINS,
+    DISPLAY_RECT,
     DRIVER_OUTPUT,
     DRIVER_RECT,
     ENCODER_PINS,
     ENCODER_RECT,
     FLOW_CENTER,
     FLOW_LEADS,
-    HOME_SWITCH_PINS,
-    HOME_SWITCH_RECT,
+    HALL_CENTER,
+    HALL_LEADS,
     LED_LEGS,
     MOTOR_RECT,
     POWER_HEADER_Y,
@@ -51,8 +60,6 @@ BROWN = "#7a4a21"
 ORANGE = "#e87d1e"
 TOLERANCE = "#c9a227"
 MARKER = "#e4572e"
-PRESSED_TOP = "#2fa35a"
-PRESSED_BOTTOM = "#1b6e3a"
 BANDS_10K = (BROWN, BLACK, ORANGE, TOLERANCE)
 BANDS_220 = (RED, RED, BROWN, TOLERANCE)
 
@@ -529,37 +536,6 @@ def _draw_encoder_disc(painter, center, spin):
     painter.restore()
 
 
-def draw_home_switch(painter, pressed=False):
-    body = HOME_SWITCH_RECT
-    if not pressed:
-        tip = QPointF(body.right() + 14, body.top() + 14)
-        _draw_switch_lever(painter, tip, QPointF(tip.x() + 4, tip.y() + 4))
-    for point in HOME_SWITCH_PINS.values():
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(METAL))
-        painter.drawRect(QRectF(point.x() - 4, body.bottom(), 8, point.y() - body.bottom()))
-    _shadow(painter, body, 4)
-    painter.setPen(QPen(QColor("#000000"), 1))
-    top, bottom = (PRESSED_TOP, PRESSED_BOTTOM) if pressed else ("#3b3f45", "#1c1e22")
-    painter.setBrush(_vertical_gradient(body, top, bottom))
-    painter.drawRoundedRect(body, 4, 4)
-    for name, point in HOME_SWITCH_PINS.items():
-        _text(painter, QRectF(point.x() - 18, body.bottom() - 18, 36, 16), name, 10, "#ffffff", bold=True)
-    _text(painter, QRectF(body.left(), body.top() + 4, body.width(), 18), "Final de carrera", 11, "#ffffff", bold=True)
-    if pressed:
-        tip = QPointF(body.right() - 6, body.top() - 1)
-        _draw_switch_lever(painter, tip, QPointF(tip.x(), tip.y() - 5))
-
-
-def _draw_switch_lever(painter, tip, roller):
-    body = HOME_SWITCH_RECT
-    painter.setPen(QPen(QColor(METAL), 3))
-    painter.drawLine(QPointF(body.left() + 20, body.top() - 2), tip)
-    painter.setPen(QPen(QColor("#2b2e33"), 1))
-    painter.setBrush(QColor("#2b2e33"))
-    painter.drawEllipse(roller, 7, 7)
-
-
 def draw_supply(painter):
     rect = SUPPLY_RECT
     _shadow(painter, rect, 6)
@@ -573,3 +549,179 @@ def draw_supply(painter):
         painter.setBrush(QColor(color))
         painter.drawEllipse(QPointF(point.x(), point.y() - 18), 10, 10)
         _text(painter, QRectF(point.x() - 10, point.y() - 28, 20, 20), name, 14, "#ffffff", bold=True)
+
+
+def draw_hall_sensor(painter, angle=0.0):
+    center = HALL_CENTER
+    for x in (center.x() - 88, center.x() + 50):
+        _box(painter, QRectF(x, center.y() - 10, 38, 20), "#f3f4f5", "#a8aeb6", 3)
+    body = QRectF(center.x() - 52, center.y() - 52, 104, 104)
+    _shadow(painter, body, 52)
+    painter.setPen(QPen(QColor("#2b2e33"), 1.4))
+    painter.setBrush(_vertical_gradient(body, "#4a4e55", "#1f2125"))
+    painter.drawEllipse(body)
+    painter.setPen(QPen(QColor("#6b7078"), 1.6))
+    painter.setBrush(QColor("#c9d6df"))
+    painter.drawEllipse(center, 30, 30)
+    _draw_flow_blades(painter, center, angle)
+    leads = (("rojo", RED), ("negro", BLACK), ("amarillo", "#e0b000"))
+    for name, color in leads:
+        point = HALL_LEADS[name]
+        painter.setPen(QPen(QColor(color), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(point, QPointF(point.x(), center.y() - 46))
+    _text(painter, QRectF(center.x() - 60, center.y() + 54, 120, 20), "YF-S201", 14, INK, bold=True)
+
+
+def draw_potentiometer(painter):
+    left = column_x(16)
+    right = column_x(18)
+    for x in (left, column_x(17), right):
+        _box(painter, QRectF(x - 2.5, ROW_Y["f"] - 4, 5, 10), METAL, None, 1)
+    rect = QRectF(left - 13, ROW_Y["f"] + 2, right - left + 26, 30)
+    _shadow(painter, rect, 3)
+    painter.setPen(QPen(QColor("#0f1012"), 1))
+    painter.setBrush(_vertical_gradient(rect, "#3a3d42", "#1f2125"))
+    painter.drawRoundedRect(rect, 3, 3)
+    knob = QPointF(rect.right() - 15, rect.center().y())
+    painter.setPen(QPen(QColor("#6d737b"), 1))
+    painter.setBrush(QColor(METAL))
+    painter.drawEllipse(knob, 10, 10)
+    painter.setPen(QPen(QColor(MARKER), 2))
+    painter.drawLine(knob, QPointF(knob.x(), knob.y() - 9))
+    label = QRectF(rect.left() + 2, rect.top(), rect.width() - 28, rect.height())
+    _text(painter, label, "1 k", 11, "#ffffff", bold=True)
+
+
+def draw_filter(painter):
+    start = QPointF(column_x(9), ROW_Y["c"])
+    end = QPointF(column_x(7), ROW_Y["c"])
+    draw_resistor(painter, start, end, BANDS_10K, "", 26.0)
+    label = QRectF(column_x(7), ROW_Y["d"] - 10, column_x(9) - column_x(7), 16)
+    _text(painter, label, "10 kΩ", 11, INK, bold=True)
+    _draw_capacitor(painter, QPointF(column_x(7), ROW_Y["b"]), QPointF(column_x(7), RAIL_Y[("bottom", "-")]))
+
+
+def _draw_capacitor(painter, top, bottom):
+    painter.setPen(QPen(QColor("#9aa0a8"), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.drawLine(top, bottom)
+    body = QRectF(top.x() - 9, top.y() + 8, 18, 30)
+    painter.setPen(QPen(QColor("#0d1a3a"), 1))
+    painter.setBrush(_vertical_gradient(body, "#2c4fa3", "#1a3270"))
+    painter.drawRoundedRect(body, 4, 4)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#c9d3ea"))
+    painter.drawRect(QRectF(body.left() + 2, body.bottom() - 9, body.width() - 4, 5))
+    align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+    _text(painter, QRectF(body.left() - 50, body.top() - 2, 46, 16), "10 µF", 11, INK, align, True)
+
+
+def draw_blower_driver(painter):
+    rect = BLOWER_DRIVER_RECT
+    _shadow(painter, rect, 6)
+    painter.setPen(QPen(QColor("#5a1414"), 1.4))
+    painter.setBrush(_vertical_gradient(rect, "#a8322e", "#6e1d1b"))
+    painter.drawRoundedRect(rect, 6, 6)
+    for name, point in BLOWER_DRIVER_PINS.items():
+        if name == DRIVER_OUTPUTS:
+            _box(painter, QRectF(point.x() - 26, point.y() - 22, 52, 22), "#f0f0ec", "#a7a79f", 2)
+            continue
+        top = point.y() == rect.top()
+        pin = QRectF(point.x() - 6, point.y() - (1 if top else 12), 12, 13)
+        _box(painter, pin, BLACK if top else "#2f7d3a", None, 1)
+        _box(painter, QRectF(point.x() - 2.5, pin.top() + 4, 5, 5), GOLD, None, 1)
+        label_y = point.y() + 14 if top else point.y() - 30
+        _text(painter, QRectF(point.x() - 16, label_y, 32, 16), name, 9, "#ffffff", bold=True)
+    chip = QRectF(rect.left() + 92, rect.top() + 30, 60, 34)
+    _box(painter, chip, BLACK, None, 2)
+    _text(painter, chip, "ZS-X11H", 9, "#d9dde1", bold=True)
+    label = QRectF(rect.left(), rect.top() + 64, rect.width(), 26)
+    _text(painter, label, "Driver BLDC", 16, "#ffffff", bold=True)
+
+
+def draw_blower(painter, angle=0.0):
+    center = BLOWER_CENTER
+    frame = QRectF(center.x() - 62, center.y() - 62, 124, 124)
+    _shadow(painter, frame, 12)
+    painter.setPen(QPen(QColor("#15171a"), 1.2))
+    painter.setBrush(_vertical_gradient(frame, "#43474d", "#24262a"))
+    painter.drawRoundedRect(frame, 12, 12)
+    painter.setPen(QPen(QColor("#6a6e74"), 1))
+    painter.setBrush(QColor("#2c2f34"))
+    painter.drawEllipse(center, 52, 52)
+    painter.save()
+    painter.translate(center)
+    painter.rotate(angle)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#5b6068"))
+    for index in range(7):
+        painter.save()
+        painter.rotate(index * 360.0 / 7)
+        path = QPainterPath(QPointF(0, -14))
+        path.quadTo(QPointF(22, -30), QPointF(8, -48))
+        path.quadTo(QPointF(-2, -30), QPointF(-6, -14))
+        painter.drawPath(path)
+        painter.restore()
+    painter.setBrush(QColor("#1b1d21"))
+    painter.drawEllipse(QPointF(0, 0), 15, 15)
+    painter.restore()
+    _box(painter, QRectF(BLOWER_INPUT.x() - 26, BLOWER_INPUT.y(), 52, 14), "#f0f0ec", "#a7a79f", 2)
+    title = QRectF(frame.left() - 20, frame.bottom() + 4, frame.width() + 40, 20)
+    _text(painter, title, "Soplador", 13, INK, bold=True)
+    _text(painter, title.translated(0, 18), "BFN0724SS · 24 V", 10, INK_MUTED)
+
+
+def draw_blower_supply(painter):
+    rect = BLOWER_SUPPLY_RECT
+    _shadow(painter, rect, 6)
+    painter.setPen(QPen(QColor("#000000"), 1))
+    painter.setBrush(_vertical_gradient(rect, "#3b3f45", "#1c1e22"))
+    painter.drawRoundedRect(rect, 6, 6)
+    label = QRectF(rect.left() + 84, rect.top(), rect.width() - 88, rect.height())
+    _text(painter, label, "Fuente 24 V", 13, "#ffffff", bold=True)
+    for name, point in BLOWER_SUPPLY_TERMINALS.items():
+        color = RED if name == "+" else "#111214"
+        painter.setPen(QPen(QColor("#b8bec6"), 1.4))
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(QPointF(point.x(), point.y() + 28), 10, 10)
+        _text(painter, QRectF(point.x() - 10, point.y() + 18, 20, 20), name, 14, "#ffffff", bold=True)
+
+
+def draw_display(painter):
+    rect = DISPLAY_RECT
+    _shadow(painter, rect, 5)
+    painter.setPen(QPen(QColor("#0d4d2a"), 1.2))
+    painter.setBrush(_vertical_gradient(rect, "#1f8a4c", "#156a39"))
+    painter.drawRoundedRect(rect, 5, 5)
+    bezel = QRectF(rect.left() + 12, rect.top() + 14, rect.width() - 60, rect.height() - 28)
+    _box(painter, bezel, BLACK, None, 3)
+    screen = bezel.adjusted(6, 6, -6, -6)
+    _box(painter, screen, "#3d6fd6", "#2a55b0", 2)
+    font = QFont("Menlo")
+    font.setPixelSize(13)
+    font.setBold(True)
+    painter.setFont(font)
+    painter.setPen(QColor("#eef4ff"))
+    painter.drawText(screen, Qt.AlignmentFlag.AlignCenter, "Pantalla\n16x2")
+    align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+    for name, point in DISPLAY_PINS.items():
+        _box(painter, QRectF(rect.right() - 2, point.y() - 3, point.x() - rect.right() + 2, 6), GOLD, None, 1)
+        _text(painter, QRectF(rect.right() - 44, point.y() - 8, 38, 16), name, 9, "#ffffff", align, True)
+
+
+BUTTON_STYLES = {Device.OPEN_BUTTON: ("Abrir", "#2fa35a"), Device.CLOSE_BUTTON: ("Cerrar", "#d9363e")}
+
+
+def draw_buttons(painter):
+    for device, center in BUTTON_CENTERS.items():
+        label, color = BUTTON_STYLES[device]
+        painter.setPen(QPen(QColor(METAL), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        for dx in (-15.0, 15.0):
+            painter.drawLine(QPointF(center.x() + dx, center.y() - 40), QPointF(center.x() + dx, center.y() + 40))
+        body = QRectF(center.x() - 22, center.y() - 22, 44, 44)
+        _shadow(painter, body, 4)
+        _box(painter, body, "#2b2e33", "#000000", 4)
+        painter.setPen(QPen(QColor("#000000"), 1))
+        painter.setBrush(_vertical_gradient(body, QColor(color).lighter(130).name(), color))
+        painter.drawEllipse(center, 13, 13)
+        align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        _text(painter, QRectF(center.x() - 86, center.y() - 10, 58, 20), label, 13, INK, align, True)

@@ -1,7 +1,14 @@
 from dataclasses import dataclass
 from enum import Enum
 
-from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind, has_encoder, has_home_switch, has_valve
+from needle_valve_instrument.domain.settings import (
+    ActuatorKind,
+    EncoderKind,
+    board_profile,
+    has_buttons,
+    has_encoder,
+    has_valve,
+)
 
 
 class Device(Enum):
@@ -13,7 +20,13 @@ class Device(Enum):
     MOTOR_SUPPLY = "motor_supply"
     MOTOR = "motor"
     ENCODER = "encoder"
-    HOME_SWITCH = "home_switch"
+    HALL_SENSOR = "hall_sensor"
+    BLOWER_DRIVER = "blower_driver"
+    BLOWER_SUPPLY = "blower_supply"
+    BLOWER = "blower"
+    OPEN_BUTTON = "open_button"
+    CLOSE_BUTTON = "close_button"
+    DISPLAY = "display"
 
 
 class WireRole(Enum):
@@ -28,7 +41,11 @@ class WireRole(Enum):
     REFERENCE = "reference"
     MOTOR = "motor"
     ENCODER = "encoder"
-    HOME_SWITCH = "home_switch"
+    HALL = "hall"
+    KNOB = "knob"
+    BLOWER = "blower"
+    BUTTON = "button"
+    DISPLAY = "display"
 
 
 class ComponentKind(Enum):
@@ -36,6 +53,8 @@ class ComponentKind(Enum):
     TRIMMER = "trimmer"
     RESISTOR_10K = "resistor_10k"
     RESISTOR_220 = "resistor_220"
+    POTENTIOMETER = "potentiometer"
+    CAPACITOR = "capacitor"
 
 
 @dataclass(frozen=True)
@@ -91,7 +110,10 @@ class WiringPlan:
     encoder: EncoderKind = EncoderKind.NONE
     paddle: bool = True
     breadboard: bool = True
-    home_switch: bool = False
+    hall: bool = False
+    blower: bool = False
+    buttons: bool = False
+    display: bool = False
 
 
 def arduino_pin(pin):
@@ -105,6 +127,9 @@ def arduino_analog(channel):
 ARDUINO_5V = DeviceTerminal(Device.ARDUINO, "5V", "5V del Arduino")
 ARDUINO_GND = DeviceTerminal(Device.ARDUINO, "GND", "GND del Arduino")
 ARDUINO_DIGITAL_GND = DeviceTerminal(Device.ARDUINO, "GND_DIGITAL", "GND junto al pin 13")
+ARDUINO_GND_POWER = DeviceTerminal(Device.ARDUINO, "GND2", "segundo GND del Arduino")
+ARDUINO_SDA = DeviceTerminal(Device.ARDUINO, "SDA", "SDA del Arduino")
+ARDUINO_SCL = DeviceTerminal(Device.ARDUINO, "SCL", "SCL del Arduino")
 RECEIVER_LONG = DeviceTerminal(Device.RECEIVER, "larga", "pata larga del receptor IR")
 RECEIVER_SHORT = DeviceTerminal(Device.RECEIVER, "corta", "pata corta del receptor IR")
 LED_LONG = DeviceTerminal(Device.LED, "larga", "pata larga del LED IR")
@@ -135,12 +160,12 @@ COMPONENTS = (
 )
 
 
-def _rail_wires(paddle):
+def _rail_wires(bridged):
     supply = (
         (Rail("bottom", "+", 3), ARDUINO_5V, WireRole.POWER),
         (Rail("bottom", "-", 4), ARDUINO_GND, WireRole.GROUND),
     )
-    if not paddle:
+    if not bridged:
         return supply
     return (
         *supply,
@@ -241,44 +266,124 @@ def _encoder_wires(encoder):
     )
 
 
-HOME_SWITCH_COMMON = DeviceTerminal(Device.HOME_SWITCH, "C", "pata C del final de carrera")
-HOME_SWITCH_OPEN = DeviceTerminal(Device.HOME_SWITCH, "NO", "pata NO del final de carrera")
-
-
-def _home_switch_wires(home_switch):
-    return (
-        (ARDUINO_DIGITAL_GND, HOME_SWITCH_COMMON, WireRole.GROUND),
-        (arduino_pin(home_switch.pin), HOME_SWITCH_OPEN, WireRole.HOME_SWITCH),
-    )
-
-
 def _motor_wires(valve):
     if valve.actuator is ActuatorKind.STEP_DIR:
         return _step_dir_wires(valve.motor)
     return _four_phase_wires(valve.motor)
 
 
+HALL_RED = DeviceTerminal(Device.HALL_SENSOR, "rojo", "cable rojo del YF-S201")
+HALL_BLACK = DeviceTerminal(Device.HALL_SENSOR, "negro", "cable negro del YF-S201")
+HALL_YELLOW = DeviceTerminal(Device.HALL_SENSOR, "amarillo", "cable amarillo del YF-S201")
+
+
+def _hall_wires(pins):
+    return (
+        (HALL_RED, Rail("bottom", "+", 16), WireRole.POWER),
+        (HALL_BLACK, Rail("bottom", "-", 17), WireRole.GROUND),
+        (HALL_YELLOW, arduino_pin(pins.hall), WireRole.HALL),
+    )
+
+
+BLOWER_VR = DeviceTerminal(Device.BLOWER_DRIVER, "VR", "VR del driver BLDC")
+BLOWER_DRIVER_GND = DeviceTerminal(Device.BLOWER_DRIVER, "GND", "GND del driver BLDC")
+BLOWER_DRIVER_POSITIVE = DeviceTerminal(Device.BLOWER_DRIVER, "V+", "V+ del driver BLDC")
+BLOWER_DRIVER_NEGATIVE = DeviceTerminal(Device.BLOWER_DRIVER, "V−", "V− del driver BLDC")
+BLOWER_DRIVER_OUTPUTS = DeviceTerminal(Device.BLOWER_DRIVER, DRIVER_OUTPUTS, "fases y Hall del driver BLDC")
+BLOWER_SUPPLY_POSITIVE = DeviceTerminal(Device.BLOWER_SUPPLY, "+", "+ de la fuente de 24 V")
+BLOWER_SUPPLY_NEGATIVE = DeviceTerminal(Device.BLOWER_SUPPLY, "−", "− de la fuente de 24 V")
+BLOWER_INPUTS = DeviceTerminal(Device.BLOWER, "fases", "fases y Hall del soplador")
+KNOB_PINS = (Hole("f", 16), Hole("f", 17), Hole("f", 18))
+FILTER_INPUT = Hole("a", 9)
+FILTER_OUTPUT = Hole("e", 7)
+BLOWER_COMPONENTS = (
+    Component(ComponentKind.POTENTIOMETER, "Potenciómetro 1 kΩ", KNOB_PINS),
+    Component(ComponentKind.RESISTOR_10K, "10 kΩ", (Hole("c", 9), Hole("c", 7))),
+    Component(ComponentKind.CAPACITOR, "10 µF", (Hole("b", 7), Rail("bottom", "-", 7))),
+)
+
+
+def _blower_wires(blower):
+    return (
+        (Hole("j", 16), Rail("top", "+", 16), WireRole.POWER),
+        (Hole("j", 18), Rail("top", "-", 18), WireRole.GROUND),
+        (Hole("j", 17), arduino_analog(blower.knob_channel), WireRole.KNOB),
+        (arduino_pin(blower.pwm_pin), FILTER_INPUT, WireRole.BLOWER),
+        (FILTER_OUTPUT, BLOWER_VR, WireRole.BLOWER),
+        (Rail("top", "-", 3), BLOWER_DRIVER_GND, WireRole.GROUND),
+        (BLOWER_SUPPLY_POSITIVE, BLOWER_DRIVER_POSITIVE, WireRole.POWER),
+        (BLOWER_SUPPLY_NEGATIVE, BLOWER_DRIVER_NEGATIVE, WireRole.GROUND),
+        (BLOWER_DRIVER_OUTPUTS, BLOWER_INPUTS, WireRole.BLOWER),
+    )
+
+
+OPEN_SIGNAL = DeviceTerminal(Device.OPEN_BUTTON, "señal", "pata de señal del botón Abrir")
+OPEN_GROUND = DeviceTerminal(Device.OPEN_BUTTON, "GND", "pata GND del botón Abrir")
+CLOSE_SIGNAL = DeviceTerminal(Device.CLOSE_BUTTON, "señal", "pata de señal del botón Cerrar")
+CLOSE_GROUND = DeviceTerminal(Device.CLOSE_BUTTON, "GND", "pata GND del botón Cerrar")
+CLOSE_GROUND_OUT = DeviceTerminal(Device.CLOSE_BUTTON, "GND B", "otra pata GND del botón Cerrar")
+
+
+def board_terminal(pin, profile):
+    if pin >= profile.analog_base:
+        return arduino_analog(pin - profile.analog_base)
+    return arduino_pin(pin)
+
+
+def _button_wires(front_panel, profile):
+    return (
+        (OPEN_SIGNAL, board_terminal(front_panel.open_pin, profile), WireRole.BUTTON),
+        (CLOSE_SIGNAL, board_terminal(front_panel.close_pin, profile), WireRole.BUTTON),
+        (OPEN_GROUND, CLOSE_GROUND, WireRole.GROUND),
+        (CLOSE_GROUND_OUT, ARDUINO_GND_POWER, WireRole.GROUND),
+    )
+
+
+DISPLAY_GND = DeviceTerminal(Device.DISPLAY, "GND", "GND de la pantalla")
+DISPLAY_VCC = DeviceTerminal(Device.DISPLAY, "VCC", "VCC de la pantalla")
+DISPLAY_SDA = DeviceTerminal(Device.DISPLAY, "SDA", "SDA de la pantalla")
+DISPLAY_SCL = DeviceTerminal(Device.DISPLAY, "SCL", "SCL de la pantalla")
+
+
+def _display_wires():
+    return (
+        (DISPLAY_GND, Rail("bottom", "-", 5), WireRole.GROUND),
+        (DISPLAY_VCC, Rail("bottom", "+", 6), WireRole.POWER),
+        (DISPLAY_SDA, ARDUINO_SDA, WireRole.DISPLAY),
+        (DISPLAY_SCL, ARDUINO_SCL, WireRole.DISPLAY),
+    )
+
+
 def wiring_plan(settings):
     paddle = settings.pins.paddle_connected
     valve = has_valve(settings)
     encoder = has_encoder(settings)
-    home_switch = has_home_switch(settings)
-    breadboard = paddle or valve
+    hall = settings.pins.hall_connected
+    blower = settings.blower.connected
+    buttons = has_buttons(settings)
+    display = settings.front_panel.display_connected
+    breadboard = paddle or valve or hall or blower or display
     entries = (
-        *(_rail_wires(paddle) if breadboard else ()),
+        *(_rail_wires(paddle or blower) if breadboard else ()),
         *(_paddle_wires(settings.pins) if paddle else ()),
         *_flow_wires(settings.pins, breadboard),
         *(_motor_wires(settings.valve) if valve else ()),
         *(_encoder_wires(settings.encoder) if encoder else ()),
-        *(_home_switch_wires(settings.home_switch) if home_switch else ()),
+        *(_hall_wires(settings.pins) if hall else ()),
+        *(_blower_wires(settings.blower) if blower else ()),
+        *(_button_wires(settings.front_panel, board_profile(settings.board.fqbn)) if buttons else ()),
+        *(_display_wires() if display else ()),
     )
     wires = tuple(Wire(number, start, end, role) for number, (start, end, role) in enumerate(entries, start=1))
     return WiringPlan(
-        COMPONENTS if paddle else (),
+        (*(COMPONENTS if paddle else ()), *(BLOWER_COMPONENTS if blower else ())),
         wires,
         settings.valve.actuator,
         settings.encoder.kind if encoder else EncoderKind.NONE,
         paddle,
         breadboard,
-        home_switch,
+        hall,
+        blower,
+        buttons,
+        display,
     )

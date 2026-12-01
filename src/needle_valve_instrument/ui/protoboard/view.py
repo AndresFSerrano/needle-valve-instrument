@@ -4,19 +4,26 @@ from PySide6.QtWidgets import QWidget
 
 from needle_valve_instrument.domain.settings import ActuatorKind, EncoderKind
 from needle_valve_instrument.domain.wiring import Device, DeviceTerminal, WireRole
-from needle_valve_instrument.ui.protoboard.geometry import CANVAS_HEIGHT, CANVAS_WIDTH
+from needle_valve_instrument.ui.protoboard.geometry import CANVAS_RECT
 from needle_valve_instrument.ui.protoboard.live import BenchSignal, GlowTracker
 from needle_valve_instrument.ui.protoboard.parts import (
     draw_arduino,
+    draw_blower,
+    draw_blower_driver,
+    draw_blower_supply,
     draw_board_components,
     draw_breadboard,
+    draw_buttons,
+    draw_display,
     draw_driver,
     draw_encoder,
+    draw_filter,
     draw_flow_sensor,
-    draw_home_switch,
+    draw_hall_sensor,
     draw_motor,
     draw_paddle_sensor,
     draw_panel,
+    draw_potentiometer,
     draw_supply,
 )
 from needle_valve_instrument.ui.protoboard.routes import rounded_path, wire_route
@@ -33,7 +40,11 @@ ROLE_COLORS = {
     WireRole.REFERENCE: "#e0b000",
     WireRole.MOTOR: "#d9539c",
     WireRole.ENCODER: "#6f4bd8",
-    WireRole.HOME_SWITCH: "#d8862b",
+    WireRole.HALL: "#8cc63f",
+    WireRole.KNOB: "#607d8b",
+    WireRole.BLOWER: "#00897b",
+    WireRole.BUTTON: "#a8a020",
+    WireRole.DISPLAY: "#c2185b",
 }
 DIM_ALPHA = 42
 WIRE_WIDTH = 4.6
@@ -43,7 +54,7 @@ PICK_WIDTH = 14.0
 GLOW_WIDTH = 4.0
 GLOW_INTERVAL_MS = 30
 ROLE_SIGNALS = {
-    WireRole.HOME_SWITCH: BenchSignal.SWITCH,
+    WireRole.HALL: BenchSignal.HALL,
     WireRole.ENCODER: BenchSignal.ENCODER,
     WireRole.REFERENCE: BenchSignal.REFERENCE,
     WireRole.PADDLE: BenchSignal.PADDLE,
@@ -122,9 +133,9 @@ class ProtoboardView(QWidget):
         self._draw_wires(painter)
 
     def _transform(self):
-        scale = min(self.width() / CANVAS_WIDTH, self.height() / CANVAS_HEIGHT)
-        dx = (self.width() - CANVAS_WIDTH * scale) / 2
-        dy = (self.height() - CANVAS_HEIGHT * scale) / 2
+        scale = min(self.width() / CANVAS_RECT.width(), self.height() / CANVAS_RECT.height())
+        dx = (self.width() - CANVAS_RECT.width() * scale) / 2 - CANVAS_RECT.left() * scale
+        dy = (self.height() - CANVAS_RECT.height() * scale) / 2 - CANVAS_RECT.top() * scale
         return scale, dx, dy
 
     def _wire_at(self, position):
@@ -138,7 +149,7 @@ class ProtoboardView(QWidget):
         return None
 
     def _draw_parts(self, painter):
-        draw_panel(painter, QRectF(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT))
+        draw_panel(painter, CANVAS_RECT)
         if self.plan.breadboard:
             draw_breadboard(painter)
         if self.plan.paddle:
@@ -153,8 +164,18 @@ class ProtoboardView(QWidget):
             draw_supply(painter)
         if self.plan.encoder is not EncoderKind.NONE:
             draw_encoder(painter, self.plan.encoder, bench.encoder if bench else None)
-        if self.plan.home_switch:
-            draw_home_switch(painter, bool(bench and bench.switch_pressed))
+        if self.plan.hall:
+            draw_hall_sensor(painter, bench.hall_angle if bench else 0.0)
+        if self.plan.blower:
+            draw_potentiometer(painter)
+            draw_filter(painter)
+            draw_blower_supply(painter)
+            draw_blower_driver(painter)
+            draw_blower(painter)
+        if self.plan.display:
+            draw_display(painter)
+        if self.plan.buttons:
+            draw_buttons(painter)
 
     def _draw_wires(self, painter):
         now_ms = self.clock.elapsed()

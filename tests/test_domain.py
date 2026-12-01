@@ -55,7 +55,7 @@ from needle_valve_instrument.domain.valve import (
     turns_per_minute,
     valve_curve,
 )
-from needle_valve_instrument.domain.wiring import Rail, WireRole, wiring_plan
+from needle_valve_instrument.domain.wiring import ComponentKind, Hole, Rail, WireRole, wiring_plan
 
 
 def sample(t_ms, reference=0, paddle=0):
@@ -593,3 +593,63 @@ def test_buttons_cannot_share_a_pin():
     settings = _front()
     settings = replace(settings, front_panel=replace(settings.front_panel, close_pin=7))
     assert SettingsIssue.BUTTON_PINS_REPEATED in validate_settings(settings)
+
+
+def front_panel_settings():
+    return replace(
+        InstrumentSettings(),
+        pins=PinSettings(hall_connected=True, hall=5),
+        blower=BlowerSettings(connected=True, pwm_pin=6, knob_channel=2),
+        front_panel=FrontPanelSettings(display_connected=True, buttons_connected=True, open_pin=7, close_pin=17),
+    )
+
+
+def wire_ends(plan):
+    return {(wire.start.label, wire.end.label): wire.role for wire in plan.wires}
+
+
+def test_hall_sensor_takes_rails_and_its_pin():
+    ends = wire_ends(wiring_plan(front_panel_settings()))
+    assert ends[("cable amarillo del YF-S201", "pin 5 del Arduino")] is WireRole.HALL
+    assert ends[("cable rojo del YF-S201", "riel + de abajo (col. 16)")] is WireRole.POWER
+    assert ends[("cable negro del YF-S201", "riel − de abajo (col. 17)")] is WireRole.GROUND
+
+
+def test_blower_knob_and_rc_filter_feed_the_driver():
+    plan = wiring_plan(front_panel_settings())
+    ends = wire_ends(plan)
+    assert ends[("j17", "A2 del Arduino")] is WireRole.KNOB
+    assert ends[("pin 6 del Arduino", "a9")] is WireRole.BLOWER
+    assert ends[("e7", "VR del driver BLDC")] is WireRole.BLOWER
+    assert ends[("riel − de arriba (col. 3)", "GND del driver BLDC")] is WireRole.GROUND
+    filters = {component.kind: component.terminals for component in plan.components}
+    assert filters[ComponentKind.RESISTOR_10K] == (Hole("c", 9), Hole("c", 7))
+    assert filters[ComponentKind.CAPACITOR] == (Hole("b", 7), Rail("bottom", "-", 7))
+    assert filters[ComponentKind.POTENTIOMETER] == (Hole("f", 16), Hole("f", 17), Hole("f", 18))
+    assert plan.blower
+
+
+def test_buttons_go_to_their_pins_and_ground():
+    ends = wire_ends(wiring_plan(front_panel_settings()))
+    assert ends[("pata de señal del botón Abrir", "pin 7 del Arduino")] is WireRole.BUTTON
+    assert ends[("pata de señal del botón Cerrar", "A3 del Arduino")] is WireRole.BUTTON
+    assert ends[("pata GND del botón Abrir", "pata GND del botón Cerrar")] is WireRole.GROUND
+    assert ends[("otra pata GND del botón Cerrar", "segundo GND del Arduino")] is WireRole.GROUND
+    no_valve = replace(front_panel_settings(), valve=ValveSettings(actuator=ActuatorKind.NONE))
+    assert not wiring_plan(no_valve).buttons
+    assert WireRole.BUTTON not in {wire.role for wire in wiring_plan(no_valve).wires}
+
+
+def test_display_uses_i2c_pins_and_rails():
+    ends = wire_ends(wiring_plan(front_panel_settings()))
+    assert ends[("SDA de la pantalla", "SDA del Arduino")] is WireRole.DISPLAY
+    assert ends[("SCL de la pantalla", "SCL del Arduino")] is WireRole.DISPLAY
+    assert ends[("GND de la pantalla", "riel − de abajo (col. 5)")] is WireRole.GROUND
+    assert ends[("VCC de la pantalla", "riel + de abajo (col. 6)")] is WireRole.POWER
+
+
+def test_blower_bridges_the_rails_without_paddles():
+    settings = replace(front_panel_settings(), pins=PinSettings(paddle_connected=False))
+    plan = wiring_plan(settings)
+    assert (Rail("bottom", "+", 1), Rail("top", "+", 1)) in {(wire.start, wire.end) for wire in plan.wires}
+    assert plan.breadboard

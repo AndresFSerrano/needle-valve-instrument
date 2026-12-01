@@ -2,7 +2,7 @@ from PySide6.QtCore import QPointF
 from PySide6.QtGui import QPainterPath
 
 from needle_valve_instrument.domain.wiring import Device, DeviceTerminal, Hole, Rail, WireRole
-from needle_valve_instrument.ui.protoboard.geometry import terminal_point
+from needle_valve_instrument.ui.protoboard.geometry import DIGITAL_HEADER_Y, terminal_point
 
 CORNER_RADIUS = 8.0
 LED_LONG_LANE = (812.0, 36.0)
@@ -15,18 +15,26 @@ FLOW_YELLOW_X = 860.0
 DRIVER_GROUND_LANE_Y = 428.0
 DRIVER_POWER_LANE_Y = 435.0
 ENCODER_POWER_LANES = {"VCC": (442.0, 783.0), "GND": (449.0, 776.0)}
-THRESHOLD_LANE = (456.0, 750.0, 806.0)
-BEAM_LANE = (463.0, 735.0, 790.0)
 REFERENCE_LANE_Y = 470.0
 PADDLE_LANE_Y = 477.0
 ENCODER_SIGNAL_LANES = {"A": (484.0, 769.0), "B": (491.0, 762.0), "D0": (484.0, 769.0)}
-HOME_SWITCH_LANE_Y = 522.0
-MOTOR_LANES_Y = (528.0, 521.0, 514.0, 507.0)
-POWER_BOTTOM_Y = 806.0
-GROUND_BOTTOM_Y = 790.0
-SUPPLY_LANES_Y = {"+": 564.0, "−": 576.0}
+MOTOR_LANES_Y = (728.0, 721.0, 714.0, 707.0)
+POWER_BOTTOM_Y = 1006.0
+GROUND_BOTTOM_Y = 990.0
+THRESHOLD_LANE = (456.0, 750.0, POWER_BOTTOM_Y)
+BEAM_LANE = (463.0, 735.0, GROUND_BOTTOM_Y)
+SUPPLY_LANES_Y = {"+": 764.0, "−": 776.0}
 BRIDGE_LIFT = 11.0
 DIRECT_FLOW_LANES = {"rojo": (955.0, POWER_BOTTOM_Y), "negro": (945.0, GROUND_BOTTOM_Y), "amarillo": (935.0, 470.0)}
+SUPPLY_FENCE = {WireRole.POWER: (428.0, -316.0, POWER_BOTTOM_Y), WireRole.GROUND: (436.0, -302.0, GROUND_BOTTOM_Y)}
+KNOB_LANE = (-30.0, -328.0, 1022.0)
+BLOWER_TOP_LANES_Y = {"VR": -18.0, "GND": -6.0}
+PWM_LANE_Y = 503.0
+HALL_LANE_Y = 520.0
+BUTTON_TOP_LANE_Y = 696.0
+BUTTON_BOTTOM_LANE_Y = 1036.0
+BUTTON_BRIDGE_LANE_Y = 782.0
+BUTTON_GROUND_LANE_Y = 1014.0
 
 
 def _is_on_board(terminal):
@@ -46,8 +54,23 @@ def wire_route(wire, actuator):
         return _route_flow_to_arduino(wire, start, end)
     if _is_device(wire.end, Device.ENCODER):
         return _route_to_encoder(wire, start, end)
-    if _is_device(wire.end, Device.HOME_SWITCH):
-        return _route_to_home_switch(start, end)
+    if wire.role is WireRole.KNOB:
+        return _around_outside(start, end, KNOB_LANE)
+    if _is_device(wire.end, Device.BLOWER_DRIVER) and _is_on_board(wire.start):
+        return _through_lane(start, end, BLOWER_TOP_LANES_Y[wire.end.name])
+    if _is_device(wire.start, Device.ARDUINO) and wire.role is WireRole.BLOWER:
+        return _through_lane(start, end, PWM_LANE_Y)
+    if _is_device(wire.start, Device.HALL_SENSOR):
+        return _route_from_hall(wire, start, end)
+    if _is_device(wire.start, Device.DISPLAY):
+        return [start, QPointF(end.x(), start.y()), end]
+    if wire.role is WireRole.BUTTON:
+        lane_y = BUTTON_TOP_LANE_Y if end.y() == DIGITAL_HEADER_Y else BUTTON_BOTTOM_LANE_Y
+        return _through_lane(start, end, lane_y)
+    if _is_device(wire.start, Device.OPEN_BUTTON):
+        return _through_lane(start, end, BUTTON_BRIDGE_LANE_Y)
+    if _is_device(wire.start, Device.CLOSE_BUTTON):
+        return _through_lane(start, end, BUTTON_GROUND_LANE_Y)
     if _is_device(wire.end, Device.ARDUINO):
         return _route_to_arduino(wire, start, end)
     if _is_device(wire.end, Device.LED):
@@ -67,10 +90,26 @@ def wire_route(wire, actuator):
     return [start, end]
 
 
-def _route_to_home_switch(start, end):
-    if start.x() == end.x():
-        return [start, end]
-    return [start, QPointF(start.x(), HOME_SWITCH_LANE_Y), QPointF(end.x(), HOME_SWITCH_LANE_Y), end]
+def _through_lane(start, end, lane_y):
+    return [start, QPointF(start.x(), lane_y), QPointF(end.x(), lane_y), end]
+
+
+def _around_outside(start, end, lane):
+    top, side, bottom = lane
+    return [
+        start,
+        QPointF(start.x(), top),
+        QPointF(side, top),
+        QPointF(side, bottom),
+        QPointF(end.x(), bottom),
+        end,
+    ]
+
+
+def _route_from_hall(wire, start, end):
+    if wire.start.name == "amarillo":
+        return _through_lane(start, end, HALL_LANE_Y)
+    return [start, end]
 
 
 def _route_to_encoder(wire, start, end):
@@ -83,10 +122,8 @@ def _route_to_encoder(wire, start, end):
 
 
 def _route_to_arduino(wire, start, end):
-    if wire.role is WireRole.POWER:
-        return _around_left(start, end, POWER_BOTTOM_Y)
-    if wire.role is WireRole.GROUND:
-        return _around_left(start, end, GROUND_BOTTOM_Y)
+    if wire.role in SUPPLY_FENCE:
+        return _around_outside(start, end, SUPPLY_FENCE[wire.role])
     if wire.role is WireRole.THRESHOLD:
         return _around_right(start, end, THRESHOLD_LANE)
     if wire.role is WireRole.BEAM:
@@ -96,10 +133,6 @@ def _route_to_arduino(wire, start, end):
 
 def _step_aside(point):
     return QPointF(point.x() + 11.0, point.y() + 11.0)
-
-
-def _around_left(start, end, bottom):
-    return [start, QPointF(start.x(), bottom), QPointF(end.x(), bottom), end]
 
 
 def _around_right(start, end, lane, origin=None):

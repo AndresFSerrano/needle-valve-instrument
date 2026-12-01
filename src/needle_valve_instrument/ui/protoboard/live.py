@@ -19,6 +19,7 @@ class BenchSignal(Enum):
     REFERENCE = "reference"
     PADDLE = "paddle"
     MOTOR = "motor"
+    HALL = "hall"
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class BenchState:
     paddle_angle: float = 0.0
     switch_pressed: bool = False
     changed: frozenset = frozenset()
+    hall_angle: float = 0.0
 
 
 def turns_to_degrees(turns):
@@ -100,6 +102,8 @@ def changed_signals(previous, sample):
         changed.add(BenchSignal.REFERENCE)
     if sample.paddle_pulses > previous.paddle_pulses:
         changed.add(BenchSignal.PADDLE)
+    if sample.hall_pulses > previous.hall_pulses:
+        changed.add(BenchSignal.HALL)
     return frozenset(changed)
 
 
@@ -121,6 +125,7 @@ def advance_bench(bench, sample, settings):
         pulses_to_degrees(sample.paddle_pulses),
         bool(sample.switch_pressed),
         changed_signals(previous, sample),
+        pulses_to_degrees(sample.hall_pulses),
     )
 
 
