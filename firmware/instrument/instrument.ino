@@ -11,6 +11,10 @@ const unsigned long ENCODER_GRACE_MS = 200;
 const byte LINE_CAPACITY = 72;
 const char HELLO_LINE[] = "HELLO needle-valve-instrument 11";
 const unsigned long BLOWER_INTERVAL_MS = 20;
+const byte KNOB_READINGS = 8;
+const byte KNOB_SCALE_BITS = 4;
+const long KNOB_SMOOTHING = 8;
+const int KNOB_DEADBAND = 3;
 const unsigned long BUTTON_SETTLE_MS = 30;
 const unsigned long RATE_SLOT_MS = 250;
 const byte RATE_SLOTS = 5;
@@ -41,6 +45,7 @@ int closeButtonPin = -1;
 bool displayWanted = false;
 long stepsPerPosition = 0;
 int blowerDuty = -1;
+long knobFiltered = -1;
 unsigned long lastBlowerMs = 0;
 long pulsesPerLiter[3] = {0, 0, 0};
 
@@ -233,6 +238,7 @@ void configureBlower(int pin, int channel) {
   blowerPin = pin;
   knobChannel = channel;
   blowerDuty = -1;
+  knobFiltered = -1;
   if (blowerPin >= 0) {
     pinMode(blowerPin, OUTPUT);
   }
@@ -513,8 +519,18 @@ void driveBlower(unsigned long now) {
     return;
   }
   lastBlowerMs = now;
-  blowerDuty = analogRead(knobChannel) >> 2;
-  analogWrite(blowerPin, blowerDuty);
+  long reading = 0;
+  for (byte i = 0; i < KNOB_READINGS; i++) {
+    reading += analogRead(knobChannel);
+  }
+  reading = (reading << KNOB_SCALE_BITS) / KNOB_READINGS;
+  knobFiltered = knobFiltered < 0 ? reading : knobFiltered + (reading - knobFiltered) / KNOB_SMOOTHING;
+  int duty = constrain((knobFiltered >> KNOB_SCALE_BITS) >> 2, 0, 255);
+  bool atEnd = duty == 0 || duty == 255;
+  if (blowerDuty < 0 || abs(duty - blowerDuty) >= KNOB_DEADBAND || (atEnd && duty != blowerDuty)) {
+    blowerDuty = duty;
+    analogWrite(blowerPin, blowerDuty);
+  }
 }
 
 bool pressed(Button& button, unsigned long now) {
