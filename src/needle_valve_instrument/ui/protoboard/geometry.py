@@ -92,8 +92,8 @@ BLOWER_DRIVER_RECT = QRectF(-290.0, 40.0, 240.0, 120.0)
 BLOWER_DRIVER_PINS = {
     "VR": QPointF(-250.0, 40.0),
     "GND": QPointF(-215.0, 40.0),
-    "V+": QPointF(-268.0, 160.0),
-    "V−": QPointF(-238.0, 160.0),
+    "P+": QPointF(-268.0, 160.0),
+    "P−": QPointF(-238.0, 160.0),
     DRIVER_OUTPUTS: QPointF(-82.0, 160.0),
 }
 BLOWER_CENTER = QPointF(-82.0, 282.0)

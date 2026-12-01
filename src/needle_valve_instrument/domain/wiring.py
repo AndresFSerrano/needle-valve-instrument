@@ -283,8 +283,8 @@ def _hall_wires(pins):
 
 BLOWER_VR = DeviceTerminal(Device.BLOWER_DRIVER, "VR", "VR del driver BLDC")
 BLOWER_DRIVER_GND = DeviceTerminal(Device.BLOWER_DRIVER, "GND", "GND del driver BLDC")
-BLOWER_DRIVER_POSITIVE = DeviceTerminal(Device.BLOWER_DRIVER, "V+", "V+ del driver BLDC")
-BLOWER_DRIVER_NEGATIVE = DeviceTerminal(Device.BLOWER_DRIVER, "V−", "V− del driver BLDC")
+BLOWER_DRIVER_POSITIVE = DeviceTerminal(Device.BLOWER_DRIVER, "P+", "P+ del driver BLDC")
+BLOWER_DRIVER_NEGATIVE = DeviceTerminal(Device.BLOWER_DRIVER, "P−", "P− del driver BLDC")
 BLOWER_DRIVER_OUTPUTS = DeviceTerminal(Device.BLOWER_DRIVER, DRIVER_OUTPUTS, "fases y Hall del driver BLDC")
 BLOWER_SUPPLY_POSITIVE = DeviceTerminal(Device.BLOWER_SUPPLY, "+", "+ de la fuente de 12 V")
 BLOWER_SUPPLY_NEGATIVE = DeviceTerminal(Device.BLOWER_SUPPLY, "−", "− de la fuente de 12 V")
