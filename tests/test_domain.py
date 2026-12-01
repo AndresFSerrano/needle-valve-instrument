@@ -640,25 +640,25 @@ def test_hall_sensor_takes_rails_and_its_pin():
 def test_blower_knob_and_rc_filter_feed_the_driver():
     plan = wiring_plan(front_panel_settings())
     ends = wire_ends(plan)
-    assert ends[("j17", "A2 del Arduino")] is WireRole.KNOB
+    assert ends[("j26", "A2 del Arduino")] is WireRole.KNOB
     assert ends[("pin 6 del Arduino", "a9")] is WireRole.BLOWER
     assert ends[("e7", "VR del driver BLDC")] is WireRole.BLOWER
     assert ends[("riel − de arriba (col. 3)", "GND del driver BLDC")] is WireRole.GROUND
     filters = {component.label: component.terminals for component in plan.components}
     assert (Hole("c", 9), Hole("c", 7)) in {component.terminals for component in plan.components}
     assert filters["10 µF"] == (Hole("b", 7), Rail("bottom", "-", 7))
-    assert filters["Potenciómetro 10 kΩ"] == (Hole("f", 16), Hole("f", 17), Hole("f", 18))
+    assert filters["Potenciómetro 10 kΩ"] == (Hole("f", 25), Hole("f", 26), Hole("f", 27))
     assert plan.blower
 
 
 def test_valve_knob_takes_the_top_rails_and_its_analog_input():
     plan = wiring_plan(front_panel_settings())
     ends = wire_ends(plan)
-    assert ends[("j25", "riel + de arriba (col. 25)")] is WireRole.POWER
-    assert ends[("j27", "riel − de arriba (col. 27)")] is WireRole.GROUND
-    assert ends[("j26", "A3 del Arduino")] is WireRole.VALVE_KNOB
+    assert ends[("j16", "riel + de arriba (col. 16)")] is WireRole.POWER
+    assert ends[("j18", "riel − de arriba (col. 18)")] is WireRole.GROUND
+    assert ends[("j17", "A3 del Arduino")] is WireRole.VALVE_KNOB
     knobs = [component.terminals for component in plan.components if component.kind is ComponentKind.POTENTIOMETER]
-    assert (Hole("f", 25), Hole("f", 26), Hole("f", 27)) in knobs
+    assert (Hole("f", 16), Hole("f", 17), Hole("f", 18)) in knobs
     assert plan.valve_knob
     no_valve = replace(front_panel_settings(), valve=ValveSettings(actuator=ActuatorKind.NONE))
     assert not wiring_plan(no_valve).valve_knob

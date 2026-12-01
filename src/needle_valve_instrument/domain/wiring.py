@@ -289,7 +289,7 @@ BLOWER_DRIVER_OUTPUTS = DeviceTerminal(Device.BLOWER_DRIVER, DRIVER_OUTPUTS, "fa
 BLOWER_SUPPLY_POSITIVE = DeviceTerminal(Device.BLOWER_SUPPLY, "+", "+ de la fuente de 24 V")
 BLOWER_SUPPLY_NEGATIVE = DeviceTerminal(Device.BLOWER_SUPPLY, "−", "− de la fuente de 24 V")
 BLOWER_INPUTS = DeviceTerminal(Device.BLOWER, "fases", "fases y Hall del soplador")
-KNOB_PINS = (Hole("f", 16), Hole("f", 17), Hole("f", 18))
+KNOB_PINS = (Hole("f", 25), Hole("f", 26), Hole("f", 27))
 FILTER_INPUT = Hole("a", 9)
 FILTER_OUTPUT = Hole("e", 7)
 BLOWER_COMPONENTS = (
@@ -301,9 +301,9 @@ BLOWER_COMPONENTS = (
 
 def _blower_wires(blower):
     return (
-        (Hole("j", 16), Rail("top", "+", 16), WireRole.POWER),
-        (Hole("j", 18), Rail("top", "-", 18), WireRole.GROUND),
-        (Hole("j", 17), arduino_analog(blower.knob_channel), WireRole.KNOB),
+        (Hole("j", 25), Rail("top", "+", 25), WireRole.POWER),
+        (Hole("j", 27), Rail("top", "-", 27), WireRole.GROUND),
+        (Hole("j", 26), arduino_analog(blower.knob_channel), WireRole.KNOB),
         (arduino_pin(blower.pwm_pin), FILTER_INPUT, WireRole.BLOWER),
         (FILTER_OUTPUT, BLOWER_VR, WireRole.BLOWER),
         (Rail("top", "-", 3), BLOWER_DRIVER_GND, WireRole.GROUND),
@@ -313,15 +313,15 @@ def _blower_wires(blower):
     )
 
 
-VALVE_KNOB_PINS = (Hole("f", 25), Hole("f", 26), Hole("f", 27))
+VALVE_KNOB_PINS = (Hole("f", 16), Hole("f", 17), Hole("f", 18))
 VALVE_KNOB_COMPONENTS = (Component(ComponentKind.POTENTIOMETER, "Potenciómetro 10 kΩ de la válvula", VALVE_KNOB_PINS),)
 
 
 def _valve_knob_wires(front_panel):
     return (
-        (Hole("j", 25), Rail("top", "+", 25), WireRole.POWER),
-        (Hole("j", 27), Rail("top", "-", 27), WireRole.GROUND),
-        (Hole("j", 26), arduino_analog(front_panel.valve_knob_channel), WireRole.VALVE_KNOB),
+        (Hole("j", 16), Rail("top", "+", 16), WireRole.POWER),
+        (Hole("j", 18), Rail("top", "-", 18), WireRole.GROUND),
+        (Hole("j", 17), arduino_analog(front_panel.valve_knob_channel), WireRole.VALVE_KNOB),
     )
 
 
