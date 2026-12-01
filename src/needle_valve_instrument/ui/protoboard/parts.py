@@ -26,11 +26,18 @@ from needle_valve_instrument.ui.protoboard.geometry import (
     ENCODER_PINS,
     ENCODER_RECT,
     FLOW_CENTER,
+    FLOW_LABEL_RECT,
     FLOW_LEADS,
-    HALL_CENTER,
     HALL_LEADS,
+    HALL_WINDOW,
+    INLET_CENTER,
+    INLET_LABEL_RECT,
+    INLET_SIZE,
     LED_LEGS,
+    MOTOR_LABEL_RECT,
     MOTOR_RECT,
+    OPEN_INLET_LABEL_RECT,
+    PADDLE_WINDOW,
     POWER_HEADER_Y,
     POWER_X,
     RAIL_Y,
@@ -38,12 +45,15 @@ from needle_valve_instrument.ui.protoboard.geometry import (
     ROW_Y,
     SUPPLY_RECT,
     SUPPLY_TERMINALS,
-    TUBE_RECT,
+    TUBE_POINTS,
+    TUBE_WIDTH,
     UNO_RECT,
+    VALVE_CENTER,
     column_x,
     driver_pin_names,
     driver_pin_point,
 )
+from needle_valve_instrument.ui.protoboard.routes import rounded_path
 
 INK = "#2a2f36"
 INK_MUTED = "#6b7480"
@@ -61,6 +71,9 @@ TOLERANCE = "#c9a227"
 MARKER = "#e4572e"
 BANDS_10K = (BROWN, BLACK, ORANGE, TOLERANCE)
 BANDS_220 = (RED, RED, BROWN, TOLERANCE)
+TUBE_RADIUS = 30.0
+TUBE_ARROW_OFFSET = 70.0
+TUBE_ARROW_STEP = 150.0
 
 
 def _font(size, bold=False):
@@ -87,6 +100,13 @@ def _shadow(painter, rect, radius=10.0):
     for offset, alpha in ((7.0, 14), (5.0, 18), (3.0, 24)):
         painter.setBrush(QColor(20, 25, 30, alpha))
         painter.drawRoundedRect(rect.translated(0, offset).adjusted(-1, 0, 1, 1), radius, radius)
+
+
+def _horizontal_gradient(rect, left, right):
+    gradient = QLinearGradient(rect.topLeft(), rect.topRight())
+    gradient.setColorAt(0, QColor(left))
+    gradient.setColorAt(1, QColor(right))
+    return gradient
 
 
 def _vertical_gradient(rect, top, bottom):
@@ -293,20 +313,111 @@ def _draw_uno_labels(painter):
         _text(painter, QRectF(x - 13, bottom, 26, 15), text, 8, "#ffffff")
 
 
-def draw_paddle_sensor(painter, angle=0.0):
-    tube = TUBE_RECT
-    for x in (tube.left() - 28, tube.right()):
-        _box(painter, QRectF(x, tube.top() + 11, 28, tube.height() - 22), "#f1f3f4", "#b5bbc2", 3)
-    painter.setPen(QPen(QColor("#8fb2c8"), 1.4))
-    painter.setBrush(_vertical_gradient(tube, "#d7ecf7", "#a9d3ea"))
-    painter.drawRoundedRect(tube, 8, 8)
-    _draw_rotor(painter, QPointF(1075.0, tube.center().y()), angle)
-    _draw_flow_arrow(painter, tube)
-    _draw_diode(painter, LED_LEGS, tube.top(), "#f6f7fb", "LED IR", True)
-    _draw_diode(painter, RECEIVER_LEGS, tube.bottom(), "#17191c", "Receptor IR", False)
-    title = QRectF(tube.left(), tube.bottom() + 10, 130, 18)
-    align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-    _text(painter, title, "Sensor de paletas", 13, INK, align, True)
+def draw_tube(painter, blower):
+    path = rounded_path(list(TUBE_POINTS), TUBE_RADIUS)
+    cap = Qt.PenCapStyle.FlatCap
+    join = Qt.PenJoinStyle.RoundJoin
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(QColor(20, 25, 30, 24), TUBE_WIDTH + 2, Qt.PenStyle.SolidLine, cap, join))
+    painter.drawPath(path.translated(0, 4))
+    painter.setPen(QPen(QColor("#8fb2c8"), TUBE_WIDTH, Qt.PenStyle.SolidLine, cap, join))
+    painter.drawPath(path)
+    painter.setPen(QPen(QColor("#c4e1f1"), TUBE_WIDTH - 3, Qt.PenStyle.SolidLine, cap, join))
+    painter.drawPath(path)
+    painter.setPen(QPen(QColor(255, 255, 255, 110), 5, Qt.PenStyle.SolidLine, cap, join))
+    painter.drawPath(path.translated(-5, -5))
+    _draw_tube_arrows(painter, path)
+    _draw_outlet(painter, TUBE_POINTS[-1])
+    if not blower:
+        _draw_open_inlet(painter, TUBE_POINTS[0])
+
+
+def _draw_tube_arrows(painter, path):
+    length = path.length()
+    distance = TUBE_ARROW_OFFSET
+    painter.setPen(QPen(QColor("#3f7ea3"), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    while distance < length:
+        percent = path.percentAtLength(distance)
+        painter.save()
+        painter.translate(path.pointAtPercent(percent))
+        painter.rotate(-path.angleAtPercent(percent))
+        painter.drawLine(QPointF(-7, -6), QPointF(0, 0))
+        painter.drawLine(QPointF(-7, 6), QPointF(0, 0))
+        painter.restore()
+        distance += TUBE_ARROW_STEP
+
+
+def _draw_outlet(painter, end):
+    half = TUBE_WIDTH / 2
+    _box(painter, QRectF(end.x() - half - 3, end.y() - 6, TUBE_WIDTH + 6, 8), "#a9d3ea", "#6f97b0", 2)
+    painter.setPen(QPen(QColor("#3f7ea3"), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    tip = QPointF(end.x(), end.y() + 40)
+    painter.drawLine(QPointF(end.x(), end.y() + 10), tip)
+    painter.drawLine(tip, QPointF(tip.x() - 7, tip.y() - 8))
+    painter.drawLine(tip, QPointF(tip.x() + 7, tip.y() - 8))
+    _text(painter, QRectF(end.x() - 50, tip.y() + 4, 100, 18), "Salida", 13, INK, bold=True)
+
+
+def _draw_open_inlet(painter, start):
+    half = TUBE_WIDTH / 2
+    _box(painter, QRectF(start.x() - 2, start.y() - half - 3, 8, TUBE_WIDTH + 6), "#a9d3ea", "#6f97b0", 2)
+    align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+    _text(painter, OPEN_INLET_LABEL_RECT, "Entrada", 13, INK, align, True)
+
+
+def draw_inlet_sensor(painter, hall, paddle, hall_angle=0.0, paddle_angle=0.0):
+    if hall:
+        _draw_hall_leads(painter)
+    if paddle:
+        _draw_diode(painter, LED_LEGS, INLET_CENTER.y() - INLET_SIZE[1] / 2, "#f6f7fb", "LED IR", True)
+        _draw_diode(painter, RECEIVER_LEGS, INLET_CENTER.y() + INLET_SIZE[1] / 2, "#17191c", "Receptor IR", False)
+    width, height = INLET_SIZE
+    body = QRectF(INLET_CENTER.x() - width / 2, INLET_CENTER.y() - height / 2, width, height)
+    _shadow(painter, body, height / 2)
+    painter.setPen(QPen(QColor("#2b2e33"), 1.4))
+    painter.setBrush(_vertical_gradient(body, "#4a4e55", "#1f2125"))
+    painter.drawRoundedRect(body, height / 2, height / 2)
+    for center in (PADDLE_WINDOW, HALL_WINDOW):
+        painter.setPen(QPen(QColor("#6b7078"), 1.6))
+        painter.setBrush(QColor("#c9d6df"))
+        painter.drawEllipse(center, 28, 28)
+    _draw_rotor(painter, PADDLE_WINDOW, paddle_angle)
+    _draw_flow_blades(painter, HALL_WINDOW, hall_angle)
+    label = QRectF(body.left(), INLET_CENTER.y() + 31, body.width(), 16)
+    _text(painter, label, "YF-S201", 12, "#ffffff", bold=True)
+
+
+def _draw_hall_leads(painter):
+    leads = (("rojo", RED), ("negro", BLACK), ("amarillo", "#e0b000"))
+    for name, color in leads:
+        point = HALL_LEADS[name]
+        painter.setPen(QPen(QColor(color), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(point, QPointF(point.x(), INLET_CENTER.y()))
+
+
+def draw_valve(painter):
+    center = VALVE_CENTER
+    stem = QRectF(center.x() - 4, center.y(), 8, MOTOR_RECT.top() - center.y() + 6)
+    painter.setPen(QPen(QColor("#6a6e74"), 1))
+    painter.setBrush(QBrush(_horizontal_gradient(stem, "#e3e6ea", "#8d939b")))
+    painter.drawRect(stem)
+    collar = QRectF(center.x() - 11, center.y() + 26, 22, 18)
+    _box(painter, collar, "#c79a2e", "#7d5f17", 3)
+    body = QRectF(center.x() - 26, center.y() - 24, 52, 48)
+    _shadow(painter, body, 5)
+    painter.setPen(QPen(QColor("#7d5f17"), 1.2))
+    painter.setBrush(_vertical_gradient(body, "#f0cf6a", "#b8892a"))
+    painter.drawRoundedRect(body, 5, 5)
+    painter.setPen(QPen(QColor("#5b4410"), 1.2))
+    painter.setBrush(QColor("#5b4410"))
+    bowtie = QPainterPath(QPointF(center.x() - 15, center.y() - 10))
+    bowtie.lineTo(QPointF(center.x() + 15, center.y() + 10))
+    bowtie.lineTo(QPointF(center.x() + 15, center.y() - 10))
+    bowtie.lineTo(QPointF(center.x() - 15, center.y() + 10))
+    bowtie.closeSubpath()
+    painter.drawPath(bowtie)
+    label = QRectF(center.x() - 90, center.y() - 50, 180, 20)
+    _text(painter, label, "Válvula de aguja", 13, INK, bold=True)
 
 
 def _draw_rotor(painter, center, angle):
@@ -322,14 +433,6 @@ def _draw_rotor(painter, center, angle):
     painter.setBrush(QColor(METAL))
     painter.drawEllipse(QPointF(0, 0), 4, 4)
     painter.restore()
-
-
-def _draw_flow_arrow(painter, tube):
-    y = tube.center().y()
-    painter.setPen(QPen(QColor("#3f7ea3"), 2))
-    painter.drawLine(QPointF(tube.left() + 22, y), QPointF(tube.left() + 92, y))
-    painter.drawLine(QPointF(tube.left() + 92, y), QPointF(tube.left() + 83, y - 6))
-    painter.drawLine(QPointF(tube.left() + 92, y), QPointF(tube.left() + 83, y + 6))
 
 
 def _draw_diode(painter, legs, edge_y, color, label, above):
@@ -348,14 +451,23 @@ def _draw_diode(painter, legs, edge_y, color, label, above):
     body = QRectF(center_x - 13, body_y, 26, body_height)
     path.addRoundedRect(body, 12, 12)
     painter.drawPath(path)
-    align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-    _text(painter, QRectF(center_x + 26, body_y + 2, 110, 20), label, 13, INK, align, True)
+    if above:
+        align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        _text(painter, QRectF(center_x + 26, body_y + 2, 110, 20), label, 13, INK, align, True)
+        return
+    align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+    _text(painter, QRectF(center_x - 136, body_y + 2, 110, 20), label, 13, INK, align, True)
 
 
 def draw_flow_sensor(painter, angle=0.0):
     center = FLOW_CENTER
-    for x in (center.x() - 98, center.x() + 48):
-        _box(painter, QRectF(x, center.y() - 10, 50, 20), "#f3f4f5", "#a8aeb6", 3)
+    for y in (center.y() - 92, center.y() + 48):
+        _box(painter, QRectF(center.x() - 22, y, 44, 44), "#f3f4f5", "#a8aeb6", 3)
+    leads = (("rojo", RED), ("negro", BLACK), ("amarillo", "#e0b000"))
+    for name, color in leads:
+        point = FLOW_LEADS[name]
+        painter.setPen(QPen(QColor(color), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(point, QPointF(center.x() - 48, center.y() + (point.y() - center.y()) * 0.55))
     body = QRectF(center.x() - 54, center.y() - 54, 108, 108)
     _shadow(painter, body, 54)
     painter.setPen(QPen(QColor("#9aa1a9"), 1.4))
@@ -365,12 +477,8 @@ def draw_flow_sensor(painter, angle=0.0):
     painter.setBrush(QColor("#c9d6df"))
     painter.drawEllipse(center, 28, 28)
     _draw_flow_blades(painter, center, angle)
-    leads = (("rojo", RED), ("negro", BLACK), ("amarillo", "#e0b000"))
-    for name, color in leads:
-        point = FLOW_LEADS[name]
-        painter.setPen(QPen(QColor(color), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        painter.drawLine(point, QPointF(center.x() - 48, center.y() + (point.y() - center.y()) * 0.55))
-    _text(painter, QRectF(center.x() - 60, center.y() + 58, 120, 20), "YF-S401", 14, INK, bold=True)
+    align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+    _text(painter, FLOW_LABEL_RECT, "YF-S401", 14, INK, align, True)
 
 
 def _draw_flow_blades(painter, center, angle):
@@ -461,7 +569,7 @@ def _draw_square_motor(painter, spin):
         painter.drawEllipse(QPointF(rect.left() + dx, rect.top() + dy), 5, 5)
     _draw_motor_shaft(painter, rect, spin)
     _draw_spin_label(painter, _motor_label_rect(rect), spin, "#ffffff")
-    _text(painter, QRectF(rect.left(), rect.bottom() + 2, rect.width(), 20), "Motor de paso", 13, INK, bold=True)
+    _draw_motor_label(painter)
 
 
 def _draw_round_motor(painter, spin):
@@ -475,7 +583,12 @@ def _draw_round_motor(painter, spin):
     painter.drawRoundedRect(QRectF(rect.center().x() - 34, rect.top() - 6, 68, 18), 4, 4)
     _draw_motor_shaft(painter, rect, spin)
     _draw_spin_label(painter, _motor_label_rect(rect), spin, INK)
-    _text(painter, QRectF(rect.left(), rect.bottom() + 2, rect.width(), 20), "Motor de paso", 13, INK, bold=True)
+    _draw_motor_label(painter)
+
+
+def _draw_motor_label(painter):
+    align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+    _text(painter, MOTOR_LABEL_RECT, "Motor de paso", 13, INK, align, True)
 
 
 def _draw_motor_shaft(painter, rect, spin):
@@ -501,8 +614,7 @@ def draw_encoder(painter, kind, spin=None):
     painter.setPen(QPen(QColor("#6f757d"), 2.4, Qt.PenStyle.DashLine))
     coupling_y = rect.center().y()
     motor_x = MOTOR_RECT.center().x()
-    painter.drawLine(QPointF(rect.right(), coupling_y), QPointF(motor_x, coupling_y))
-    painter.drawLine(QPointF(motor_x, coupling_y), QPointF(motor_x, MOTOR_RECT.bottom() + 24))
+    painter.drawLine(QPointF(motor_x, MOTOR_RECT.bottom() - 4), QPointF(motor_x, rect.top()))
     _shadow(painter, rect, 5)
     painter.setPen(QPen(QColor("#0f3f33"), 1.2))
     painter.setBrush(_vertical_gradient(rect, "#1c6d58", "#11493b"))
@@ -550,27 +662,6 @@ def draw_supply(painter):
         painter.setBrush(QColor(color))
         painter.drawEllipse(QPointF(point.x(), point.y() - 18), 10, 10)
         _text(painter, QRectF(point.x() - 10, point.y() - 28, 20, 20), name, 14, "#ffffff", bold=True)
-
-
-def draw_hall_sensor(painter, angle=0.0):
-    center = HALL_CENTER
-    for x in (center.x() - 88, center.x() + 50):
-        _box(painter, QRectF(x, center.y() - 10, 38, 20), "#f3f4f5", "#a8aeb6", 3)
-    body = QRectF(center.x() - 52, center.y() - 52, 104, 104)
-    _shadow(painter, body, 52)
-    painter.setPen(QPen(QColor("#2b2e33"), 1.4))
-    painter.setBrush(_vertical_gradient(body, "#4a4e55", "#1f2125"))
-    painter.drawEllipse(body)
-    painter.setPen(QPen(QColor("#6b7078"), 1.6))
-    painter.setBrush(QColor("#c9d6df"))
-    painter.drawEllipse(center, 30, 30)
-    _draw_flow_blades(painter, center, angle)
-    leads = (("rojo", RED), ("negro", BLACK), ("amarillo", "#e0b000"))
-    for name, color in leads:
-        point = HALL_LEADS[name]
-        painter.setPen(QPen(QColor(color), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        painter.drawLine(point, QPointF(point.x(), center.y() - 46))
-    _text(painter, QRectF(center.x() - 60, center.y() + 54, 120, 20), "YF-S201", 14, INK, bold=True)
 
 
 KNOB_SWEEP_DEGREES = 270.0
@@ -686,6 +777,10 @@ def draw_blower(painter, angle=0.0):
     painter.drawEllipse(QPointF(0, 0), 15, 15)
     painter.restore()
     _box(painter, QRectF(BLOWER_INPUT.x() - 26, BLOWER_INPUT.y(), 52, 14), "#f0f0ec", "#a7a79f", 2)
+    outlet = QRectF(frame.right() - 2, center.y() - TUBE_WIDTH / 2 - 3, 10, TUBE_WIDTH + 6)
+    _box(painter, outlet, "#43474d", "#15171a", 2)
+    align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+    _text(painter, INLET_LABEL_RECT, "Entrada", 13, INK, align, True)
     title = QRectF(frame.left() - 20, frame.bottom() + 4, frame.width() + 40, 20)
     _text(painter, title, "Soplador", 13, INK, bold=True)
     _text(painter, title.translated(0, 18), "BFN0724SS · 24 V", 10, INK_MUTED)
@@ -697,7 +792,7 @@ def draw_blower_supply(painter):
     painter.setPen(QPen(QColor("#000000"), 1))
     painter.setBrush(_vertical_gradient(rect, "#3b3f45", "#1c1e22"))
     painter.drawRoundedRect(rect, 6, 6)
-    label = QRectF(rect.left() + 84, rect.top(), rect.width() - 88, rect.height())
+    label = QRectF(rect.left(), rect.top() + 48, rect.width(), 28)
     _text(painter, label, "Fuente 24 V", 13, "#ffffff", bold=True)
     for name, point in BLOWER_SUPPLY_TERMINALS.items():
         color = RED if name == "+" else "#111214"

@@ -7,17 +7,17 @@ from needle_valve_instrument.ui.protoboard.geometry import terminal_point
 CORNER_RADIUS = 8.0
 LED_LONG_LANE = (812.0, 36.0)
 LED_SHORT_LANE = (824.0, 24.0)
-RECEIVER_LONG_LANE = (812.0, 234.0)
-RECEIVER_SHORT_LANE = (824.0, 248.0)
-FLOW_RED_LANE = (836.0, 410.0)
+RECEIVER_LONG_LANE = (812.0, 266.0)
+RECEIVER_SHORT_LANE = (824.0, 278.0)
+FLOW_RED_LANE = (836.0, 421.0)
 FLOW_BLACK_X = 848.0
 FLOW_YELLOW_X = 860.0
 DRIVER_GROUND_LANE_Y = 428.0
 DRIVER_POWER_LANE_Y = 435.0
-ENCODER_POWER_LANES = {"VCC": (442.0, 783.0), "GND": (449.0, 776.0)}
+ENCODER_POWER_LANES = {"VCC": (442.0, 1100.0), "GND": (449.0, 1100.0)}
 REFERENCE_LANE_Y = 470.0
 PADDLE_LANE_Y = 477.0
-ENCODER_SIGNAL_LANES = {"A": (484.0, 769.0), "B": (491.0, 762.0), "D0": (484.0, 769.0)}
+ENCODER_SIGNAL_LANES = {"A": (484.0, 1100.0), "B": (491.0, 1100.0), "D0": (484.0, 1100.0)}
 MOTOR_LANES_Y = (728.0, 721.0, 714.0, 707.0)
 POWER_BOTTOM_Y = 1006.0
 GROUND_BOTTOM_Y = 990.0
@@ -31,7 +31,8 @@ KNOB_LANE = (-30.0, -328.0, 1022.0)
 VALVE_KNOB_LANE = (-42.0, -342.0, 1036.0)
 BLOWER_TOP_LANES_Y = {"VR": -18.0, "GND": -6.0}
 PWM_LANE_Y = 503.0
-HALL_LANE_Y = 520.0
+HALL_LANES_Y = {"negro": 405.0, "rojo": 413.0, "amarillo": 520.0}
+MOTOR_LANE_X = 1090.0
 
 
 def _is_on_board(terminal):
@@ -77,6 +78,8 @@ def wire_route(wire, actuator):
         return _route_from_supply(wire, start, end)
     if _is_device(wire.start, Device.DRIVER) and _is_device(wire.end, Device.DRIVER):
         return [start, QPointF(start.x(), start.y() - BRIDGE_LIFT), QPointF(end.x(), end.y() - BRIDGE_LIFT), end]
+    if _is_device(wire.end, Device.MOTOR):
+        return _route_to_motor(start, end)
     if _is_device(wire.end, Device.DRIVER):
         return _route_board_to_driver(wire, start, end)
     return [start, end]
@@ -99,9 +102,11 @@ def _around_outside(start, end, lane):
 
 
 def _route_from_hall(wire, start, end):
-    if wire.start.name == "amarillo":
-        return _through_lane(start, end, HALL_LANE_Y)
-    return [start, end]
+    return _through_lane(start, end, HALL_LANES_Y[wire.start.name])
+
+
+def _route_to_motor(start, end):
+    return [start, QPointF(MOTOR_LANE_X, start.y()), QPointF(MOTOR_LANE_X, end.y()), end]
 
 
 def _route_to_encoder(wire, start, end):
@@ -186,12 +191,21 @@ def _route_board_to_driver(wire, start, end):
     return [start, QPointF(start.x(), lane_y), QPointF(end.x(), lane_y), end]
 
 
-def rounded_path(points):
+def _distinct(points):
+    kept = [points[0]]
+    for point in points[1:]:
+        if point != kept[-1]:
+            kept.append(point)
+    return kept
+
+
+def rounded_path(points, radius=CORNER_RADIUS):
+    points = _distinct(points)
     path = QPainterPath(points[0])
     for index in range(1, len(points) - 1):
         previous, corner, following = points[index - 1], points[index], points[index + 1]
-        entry = _towards(corner, previous, CORNER_RADIUS)
-        leaving = _towards(corner, following, CORNER_RADIUS)
+        entry = _towards(corner, previous, radius)
+        leaving = _towards(corner, following, radius)
         path.lineTo(entry)
         path.quadTo(corner, leaving)
     path.lineTo(points[-1])

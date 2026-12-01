@@ -10,7 +10,7 @@ from needle_valve_instrument.domain.wiring import (
     Rail,
 )
 
-CANVAS_RECT = QRectF(-354.0, -54.0, 1634.0, 1104.0)
+CANVAS_RECT = QRectF(-354.0, -110.0, 1794.0, 1196.0)
 COLUMNS = 30
 COLUMN_START = 110.0
 COLUMN_STEP = 22.0
@@ -50,39 +50,56 @@ DIGITAL_X = {
 DIGITAL_EXTRA_X = {"GND": 388.0, "AREF": 366.0, "SDA": 344.0, "SCL": 322.0}
 ANALOG_X = {0: 594.0, 1: 616.0, 2: 638.0, 3: 660.0, 4: 682.0, 5: 704.0}
 POWER_X = {"5V": 498.0, "GND": 520.0, "VIN": 564.0, "GND2": 542.0, "3V3": 476.0, "RST": 454.0, "IOREF": 432.0}
-TUBE_RECT = QRectF(905.0, 112.0, 340.0, 50.0)
-LED_LEGS = {"larga": QPointF(1063.0, 56.0), "corta": QPointF(1087.0, 56.0)}
-RECEIVER_LEGS = {"larga": QPointF(1063.0, 214.0), "corta": QPointF(1087.0, 214.0)}
-FLOW_CENTER = QPointF(1090.0, 345.0)
-FLOW_LEADS = {"rojo": QPointF(965.0, 322.0), "negro": QPointF(965.0, 345.0), "amarillo": QPointF(965.0, 368.0)}
+TUBE_WIDTH = 34.0
+TUBE_POINTS = (
+    QPointF(-20.0, 282.0),
+    QPointF(30.0, 282.0),
+    QPointF(30.0, -74.0),
+    QPointF(885.0, -74.0),
+    QPointF(885.0, 150.0),
+    QPointF(1360.0, 150.0),
+    QPointF(1360.0, 690.0),
+)
+INLET_LABEL_RECT = QRectF(-58.0, 176.0, 66.0, 18.0)
+OPEN_INLET_LABEL_RECT = QRectF(-104.0, 273.0, 76.0, 18.0)
+INLET_CENTER = QPointF(990.0, 150.0)
+INLET_SIZE = (170.0, 104.0)
+PADDLE_WINDOW = QPointF(952.0, 150.0)
+HALL_WINDOW = QPointF(1028.0, 150.0)
+LED_LEGS = {"larga": QPointF(940.0, 50.0), "corta": QPointF(964.0, 50.0)}
+RECEIVER_LEGS = {"larga": QPointF(940.0, 250.0), "corta": QPointF(964.0, 250.0)}
+HALL_LEADS = {"negro": QPointF(1030.0, 252.0), "rojo": QPointF(1051.0, 252.0), "amarillo": QPointF(1072.0, 252.0)}
+VALVE_CENTER = QPointF(1200.0, 150.0)
+FLOW_CENTER = QPointF(1360.0, 580.0)
+FLOW_LEADS = {"amarillo": QPointF(1235.0, 557.0), "negro": QPointF(1235.0, 580.0), "rojo": QPointF(1235.0, 603.0)}
+FLOW_LABEL_RECT = QRectF(1150.0, 620.0, 150.0, 20.0)
 DRIVER_RECT = QRectF(790.0, 790.0, 270.0, 170.0)
 DRIVER_OUTPUT = QPointF(1060.0, 890.0)
-MOTOR_RECT = QRectF(1095.0, 805.0, 150.0, 150.0)
-MOTOR_INPUT = QPointF(1095.0, 890.0)
-SUPPLY_RECT = QRectF(1090.0, 668.0, 160.0, 70.0)
-SUPPLY_TERMINALS = {"+": QPointF(1130.0, 738.0), "−": QPointF(1210.0, 738.0)}
-ENCODER_RECT = QRectF(830.0, 974.0, 230.0, 66.0)
+MOTOR_RECT = QRectF(1130.0, 250.0, 140.0, 140.0)
+MOTOR_INPUT = QPointF(1130.0, 320.0)
+MOTOR_LABEL_RECT = QRectF(1210.0, 222.0, 120.0, 20.0)
+SUPPLY_RECT = QRectF(1110.0, 668.0, 160.0, 70.0)
+SUPPLY_TERMINALS = {"+": QPointF(1150.0, 738.0), "−": QPointF(1230.0, 738.0)}
+ENCODER_RECT = QRectF(1110.0, 420.0, 210.0, 88.0)
 ENCODER_PINS = {
-    "VCC": QPointF(830.0, 983.0),
-    "GND": QPointF(830.0, 999.0),
-    "A": QPointF(830.0, 1015.0),
-    "B": QPointF(830.0, 1031.0),
-    "D0": QPointF(830.0, 1015.0),
+    "VCC": QPointF(1110.0, 434.0),
+    "GND": QPointF(1110.0, 449.0),
+    "A": QPointF(1110.0, 484.0),
+    "B": QPointF(1110.0, 500.0),
+    "D0": QPointF(1110.0, 484.0),
 }
-HALL_CENTER = QPointF(462.0, 612.0)
-HALL_LEADS = {"rojo": QPointF(440.0, 536.0), "negro": QPointF(462.0, 536.0), "amarillo": QPointF(484.0, 536.0)}
 BLOWER_DRIVER_RECT = QRectF(-290.0, 40.0, 240.0, 120.0)
 BLOWER_DRIVER_PINS = {
     "VR": QPointF(-250.0, 40.0),
     "GND": QPointF(-215.0, 40.0),
-    "V+": QPointF(-110.0, 160.0),
-    "V−": QPointF(-80.0, 160.0),
-    DRIVER_OUTPUTS: QPointF(-225.0, 160.0),
+    "V+": QPointF(-268.0, 160.0),
+    "V−": QPointF(-238.0, 160.0),
+    DRIVER_OUTPUTS: QPointF(-82.0, 160.0),
 }
-BLOWER_CENTER = QPointF(-225.0, 282.0)
-BLOWER_INPUT = QPointF(-225.0, 214.0)
-BLOWER_SUPPLY_RECT = QRectF(-150.0, 250.0, 186.0, 70.0)
-BLOWER_SUPPLY_TERMINALS = {"+": QPointF(-110.0, 250.0), "−": QPointF(-80.0, 250.0)}
+BLOWER_CENTER = QPointF(-82.0, 282.0)
+BLOWER_INPUT = QPointF(-82.0, 214.0)
+BLOWER_SUPPLY_RECT = QRectF(-290.0, 250.0, 130.0, 84.0)
+BLOWER_SUPPLY_TERMINALS = {"+": QPointF(-268.0, 250.0), "−": QPointF(-238.0, 250.0)}
 DISPLAY_RECT = QRectF(-280.0, 458.0, 214.0, 100.0)
 DISPLAY_PINS = {
     "GND": QPointF(-48.0, 474.0),

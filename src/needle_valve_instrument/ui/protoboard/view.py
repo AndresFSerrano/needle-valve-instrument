@@ -18,12 +18,13 @@ from needle_valve_instrument.ui.protoboard.parts import (
     draw_encoder,
     draw_filter,
     draw_flow_sensor,
-    draw_hall_sensor,
+    draw_inlet_sensor,
     draw_motor,
-    draw_paddle_sensor,
     draw_panel,
     draw_potentiometer,
     draw_supply,
+    draw_tube,
+    draw_valve,
 )
 from needle_valve_instrument.ui.protoboard.routes import rounded_path, wire_route
 
@@ -152,22 +153,25 @@ class ProtoboardView(QWidget):
 
     def _draw_parts(self, painter):
         draw_panel(painter, CANVAS_RECT)
+        draw_tube(painter, self.plan.blower)
         if self.plan.breadboard:
             draw_breadboard(painter)
         if self.plan.paddle:
             draw_board_components(painter)
-            draw_paddle_sensor(painter, self.bench.paddle_angle if self.bench else 0.0)
         draw_arduino(painter, self.board_name)
         bench = self.bench
         draw_flow_sensor(painter, bench.flow_angle if bench else 0.0)
+        if self.plan.hall or self.plan.paddle:
+            hall_angle = bench.hall_angle if bench else 0.0
+            paddle_angle = bench.paddle_angle if bench else 0.0
+            draw_inlet_sensor(painter, self.plan.hall, self.plan.paddle, hall_angle, paddle_angle)
         if self.plan.actuator is not ActuatorKind.NONE:
             draw_driver(painter, self.plan.actuator)
+            draw_valve(painter)
             draw_motor(painter, self.plan.actuator, bench.motor if bench else None)
             draw_supply(painter)
         if self.plan.encoder is not EncoderKind.NONE:
             draw_encoder(painter, self.plan.encoder, bench.encoder if bench else None)
-        if self.plan.hall:
-            draw_hall_sensor(painter, bench.hall_angle if bench else 0.0)
         if self.plan.blower:
             draw_potentiometer(painter, BLOWER_KNOB_COLUMN, bench.knob_percent if bench else None)
             draw_filter(painter)

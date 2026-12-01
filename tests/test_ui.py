@@ -18,6 +18,7 @@ from needle_valve_instrument.domain.sample import HomingState, Sample
 from needle_valve_instrument.domain.settings import (
     SIMULATOR_PORT,
     ActuatorKind,
+    BlowerSettings,
     BoardSettings,
     CalibrationRun,
     CalibrationSettings,
@@ -38,6 +39,7 @@ from needle_valve_instrument.domain.settings import (
     ValveSettings,
 )
 from needle_valve_instrument.domain.units import TimeUnit, UnitSettings, VolumeUnit
+from needle_valve_instrument.domain.wiring import wiring_plan
 from needle_valve_instrument.infrastructure.csv_session_recorder import CsvSessionRecorder
 from needle_valve_instrument.infrastructure.link_provider import DefaultLinkProvider
 from needle_valve_instrument.ui.formatting import opening_text, start_opening_text
@@ -45,6 +47,14 @@ from needle_valve_instrument.ui.instrument_controller import InstrumentControlle
 from needle_valve_instrument.ui.main_window import MainWindow
 from needle_valve_instrument.ui.math_label import MathLabel, math_number
 from needle_valve_instrument.ui.panels.export_dialog import ExportDialog
+from needle_valve_instrument.ui.protoboard.geometry import (
+    CANVAS_RECT,
+    FLOW_CENTER,
+    INLET_CENTER,
+    INLET_SIZE,
+    TUBE_POINTS,
+    VALVE_CENTER,
+)
 from needle_valve_instrument.ui.protoboard.live import (
     BenchSignal,
     BenchState,
@@ -56,6 +66,7 @@ from needle_valve_instrument.ui.protoboard.live import (
     pulses_to_degrees,
     rotation_of,
 )
+from needle_valve_instrument.ui.protoboard.routes import wire_route
 from needle_valve_instrument.ui.theme import apply_theme
 
 
@@ -796,3 +807,48 @@ def test_bench_turns_the_valve_knob_with_the_opening():
     panel = replace(settings.front_panel, valve_knob_connected=True, valve_knob_inverted=True)
     assert advance_bench(BenchState(), sample, replace(settings, front_panel=panel)).valve_knob_percent == 30.0
     assert advance_bench(BenchState(), replace(sample, valve_position=None), settings).valve_knob_percent is None
+
+
+def full_bench_settings():
+    pins = PinSettings(hall_connected=True)
+    return replace(InstrumentSettings(), pins=pins, blower=BlowerSettings(connected=True))
+
+
+def flow_bodies():
+    width, height = INLET_SIZE
+    inlet = (INLET_CENTER.x() - width / 2, INLET_CENTER.y() - height / 2, INLET_CENTER.x() + width / 2)
+    outlet = (FLOW_CENTER.x() - 54, FLOW_CENTER.y() - 54, FLOW_CENTER.x() + 54)
+    return (
+        (inlet[0], inlet[1], inlet[2], inlet[1] + height),
+        (outlet[0], outlet[1], outlet[2], outlet[1] + 108),
+        (VALVE_CENTER.x() - 26, VALVE_CENTER.y() - 24, VALVE_CENTER.x() + 26, VALVE_CENTER.y() + 24),
+    )
+
+
+def crosses(first, second, body):
+    left, top, right, bottom = body
+    steps = 40
+    for index in range(steps + 1):
+        x = first.x() + (second.x() - first.x()) * index / steps
+        y = first.y() + (second.y() - first.y()) * index / steps
+        if left < x < right and top < y < bottom:
+            return True
+    return False
+
+
+def test_flow_parts_sit_in_series_along_one_tube_inside_the_canvas():
+    assert all(CANVAS_RECT.contains(point) for point in TUBE_POINTS)
+    horizontal_run = TUBE_POINTS[-3:-1]
+    assert all(point.y() == INLET_CENTER.y() for point in horizontal_run)
+    assert horizontal_run[0].x() < INLET_CENTER.x() < VALVE_CENTER.x() < horizontal_run[1].x()
+    assert TUBE_POINTS[-1].x() == FLOW_CENTER.x()
+    assert TUBE_POINTS[-2].y() < FLOW_CENTER.y() < TUBE_POINTS[-1].y()
+
+
+def test_wires_stay_in_the_canvas_and_off_the_flow_bodies():
+    plan = wiring_plan(full_bench_settings())
+    for wire in plan.wires:
+        points = wire_route(wire, plan.actuator)
+        assert all(CANVAS_RECT.contains(point) for point in points), wire.number
+        for first, second in zip(points, points[1:], strict=False):
+            assert not any(crosses(first, second, body) for body in flow_bodies()), wire.number
