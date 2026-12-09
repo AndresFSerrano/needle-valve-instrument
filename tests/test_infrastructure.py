@@ -534,7 +534,7 @@ def test_old_button_keys_still_load(tmp_path):
 def test_calibration_line_sends_pulses_per_liter_and_the_nominal_hall_factor():
     settings = front_settings()
     reference = ChannelCalibration(pulses_per_ml=5.0514)
-    calibrations = settings.calibrations.with_fluid(Fluid.LIQUID, CalibrationSettings(reference=reference))
+    calibrations = settings.calibrations.with_fluid(Fluid.LIQUID, CalibrationSettings(reference=reference), True)
     settings = replace(settings, calibrations=calibrations)
     assert calibration_line(settings) == "CAL 450 0 5051"
 
@@ -565,3 +565,9 @@ def test_panel_line_flags_an_inverted_knob():
     settings = front_settings()
     settings = replace(settings, blower=replace(settings.blower, knob_inverted=True))
     assert panel_line(settings) == "PNL 5 6 2 3 1 1 0"
+
+
+def test_panel_line_leaves_out_a_disconnected_blower_knob():
+    settings = front_settings()
+    settings = replace(settings, blower=replace(settings.blower, knob_connected=False, knob_inverted=True))
+    assert panel_line(settings) == "PNL 5 6 -1 3 1 0 0"

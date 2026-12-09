@@ -5,6 +5,7 @@ from needle_valve_instrument.domain.calibration_model import CalibrationModel, c
 from needle_valve_instrument.domain.units import UnitSettings
 
 SIMULATOR_PORT = "simulador"
+YF_S201_NOMINAL_PULSES_PER_ML = 0.45
 
 
 class FlowChannel(Enum):
@@ -192,6 +193,7 @@ class BlowerSettings:
     pwm_pin: int = 6
     knob_channel: int = 2
     knob_inverted: bool = False
+    knob_connected: bool = True
 
 
 @dataclass(frozen=True)
@@ -246,6 +248,12 @@ class ChannelCalibration:
     r_squared: float | None = None
     formula: str = ""
     volume_scale: float = 1.0
+    offset_hz: float = 0.0
+
+    def flow_ml_s(self, rate_hz):
+        if rate_hz <= 0:
+            return 0.0
+        return max(0.0, (rate_hz - self.offset_hz) / self.pulses_per_ml)
 
     def volume_for(self, pulses):
         if not self.coefficients:
@@ -257,21 +265,32 @@ class ChannelCalibration:
 class CalibrationSettings:
     paddle: ChannelCalibration | None = None
     reference: ChannelCalibration | None = None
+    hall: ChannelCalibration | None = None
 
     def for_channel(self, channel):
         return self.paddle if channel is FlowChannel.PADDLE else self.reference
+
+    @property
+    def hall_or_nominal(self):
+        return self.hall or ChannelCalibration(YF_S201_NOMINAL_PULSES_PER_ML)
 
 
 @dataclass(frozen=True)
 class FluidCalibrations:
     liquid: CalibrationSettings = field(default_factory=CalibrationSettings)
     gas: CalibrationSettings = field(default_factory=CalibrationSettings)
+    liquid_with_hall: CalibrationSettings = field(default_factory=CalibrationSettings)
+    gas_with_hall: CalibrationSettings = field(default_factory=CalibrationSettings)
 
-    def for_fluid(self, fluid):
-        return self.gas if fluid is Fluid.GAS else self.liquid
+    def for_fluid(self, fluid, with_hall=False):
+        return getattr(self, _calibration_set(fluid, with_hall))
 
-    def with_fluid(self, fluid, calibration):
-        return replace(self, **{fluid.value: calibration})
+    def with_fluid(self, fluid, calibration, with_hall=False):
+        return replace(self, **{_calibration_set(fluid, with_hall): calibration})
+
+
+def _calibration_set(fluid, with_hall):
+    return f"{fluid.value}_with_hall" if with_hall else fluid.value
 
 
 @dataclass(frozen=True)
@@ -305,13 +324,17 @@ class InstrumentSettings:
 
     @property
     def calibration(self):
-        return self.calibrations.for_fluid(self.measurement.fluid)
+        return self.calibrations.for_fluid(self.measurement.fluid, self.pins.hall_connected)
 
 
 def flow_channels(settings):
     if settings.pins.paddle_connected:
         return (FlowChannel.REFERENCE, FlowChannel.PADDLE)
     return (FlowChannel.REFERENCE,)
+
+
+def has_blower_knob(settings):
+    return settings.blower.connected and settings.blower.knob_connected
 
 
 def has_valve(settings):
@@ -389,12 +412,14 @@ def _front_issues(settings, profile):
             issues.append(SettingsIssue.BLOWER_PIN_REPEATED)
         if blower.pwm_pin not in profile.pwm_pins:
             issues.append(SettingsIssue.BLOWER_PIN_WITHOUT_PWM)
+        occupied.append(blower.pwm_pin)
+    if has_blower_knob(settings):
         knob = profile.analog_pin(blower.knob_channel)
-        if knob in occupied or knob == blower.pwm_pin:
+        if knob in occupied:
             issues.append(SettingsIssue.KNOB_CHANNEL_REPEATED)
         if blower.knob_channel >= profile.analog_channels:
             issues.append(SettingsIssue.ANALOG_CHANNEL_OUT_OF_RANGE)
-        occupied.extend((blower.pwm_pin, knob))
+        occupied.append(knob)
     if has_valve_knob(settings):
         channel = settings.front_panel.valve_knob_channel
         knob = profile.analog_pin(channel)

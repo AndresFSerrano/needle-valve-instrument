@@ -78,4 +78,4 @@ class PulseRateEstimator:
 def flow_ml_s(rate_hz, calibration):
     if calibration is None or calibration.pulses_per_ml <= 0:
         return None
-    return rate_hz / calibration.pulses_per_ml
+    return calibration.flow_ml_s(rate_hz)

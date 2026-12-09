@@ -415,3 +415,25 @@ def test_home_valve_skips_the_zero_search_when_it_is_turned_off():
     assert link.homed is False
     assert home_valve(link, InstrumentSettings()) is True
     assert link.homed is True
+
+
+def test_yf_s201_flow_uses_its_calibration_or_the_datasheet():
+    from types import SimpleNamespace
+
+    from needle_valve_instrument.application.use_cases.measurement import live_readings
+    from needle_valve_instrument.domain.flow_rate import PulseRates
+    from needle_valve_instrument.domain.settings import (
+        CalibrationSettings,
+        ChannelCalibration,
+        FluidCalibrations,
+        InstrumentSettings,
+    )
+
+    update = SimpleNamespace(sample=Sample(0, 0, 0, 0, 0), rates=PulseRates(hall_hz=90.0))
+    nominal = live_readings(update, InstrumentSettings())
+    assert nominal.hall_ml_s == pytest.approx(200.0)
+    calibrated = replace(
+        InstrumentSettings(),
+        calibrations=FluidCalibrations(CalibrationSettings(hall=ChannelCalibration(0.3))),
+    )
+    assert live_readings(update, calibrated).hall_ml_s == pytest.approx(300.0)

@@ -27,7 +27,9 @@ def save_calibration(store, settings, channel, fit, runs=()):
     calibration = _channel_calibration(fit, tuple(_calibration_run(run) for run in runs))
     field_name = "paddle" if channel is FlowChannel.PADDLE else "reference"
     fluid = settings.measurement.fluid
-    updated = settings.calibrations.with_fluid(fluid, replace(settings.calibration, **{field_name: calibration}))
+    updated = settings.calibrations.with_fluid(
+        fluid, replace(settings.calibration, **{field_name: calibration}), settings.pins.hall_connected
+    )
     return save_settings(store, replace(settings, calibrations=updated))
 
 
@@ -71,7 +73,7 @@ def _rewrite_saved_runs(store, settings, model, formula, number, purpose):
         fit = fit_calibration(pairs, model, settings.measurement.volume_resolution_ml, formula, scale)
         calibration = replace(stored, runs=runs) if fit is None else _channel_calibration(fit, runs)
         updated = replace(updated, **{field_name: calibration})
-    calibrations = settings.calibrations.with_fluid(settings.measurement.fluid, updated)
+    calibrations = settings.calibrations.with_fluid(settings.measurement.fluid, updated, settings.pins.hall_connected)
     return save_settings(store, replace(settings, calibrations=calibrations))
 
 

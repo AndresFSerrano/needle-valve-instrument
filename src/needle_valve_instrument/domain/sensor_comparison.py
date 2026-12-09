@@ -63,7 +63,7 @@ def _point(run, reference_calibration, paddle_calibration, calibrated):
 
 
 def _flow(run, channel, calibration):
-    return None if calibration is None else run.rate_hz(channel) / calibration.pulses_per_ml
+    return None if calibration is None else calibration.flow_ml_s(run.rate_hz(channel))
 
 
 def _volume_error(run, channel, calibration):

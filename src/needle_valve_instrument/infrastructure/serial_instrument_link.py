@@ -9,6 +9,7 @@ from needle_valve_instrument.domain.settings import (
     ActuatorKind,
     EncoderKind,
     FlowChannel,
+    has_blower_knob,
     has_encoder,
     has_home_switch,
     has_valve,
@@ -34,7 +35,6 @@ SAMPLE_PREFIX = "S "
 SAMPLE_FIELDS = 12
 LEGACY_SAMPLE_FIELDS = 10
 ABSENT = -1
-YF_S201_PULSES_PER_ML = 0.45
 MAX_DUTY = 255
 SWITCH_PRESSED = 2
 STATE_WITHOUT_VALVE = 0
@@ -73,10 +73,10 @@ def panel_line(settings):
     values = [
         pins.hall if pins.hall_connected else ABSENT,
         blower.pwm_pin if blower.connected else ABSENT,
-        blower.knob_channel if blower.connected else ABSENT,
+        blower.knob_channel if has_blower_knob(settings) else ABSENT,
         panel.valve_knob_channel if valve_knob else ABSENT,
         1 if panel.display_connected else 0,
-        1 if blower.connected and blower.knob_inverted else 0,
+        1 if has_blower_knob(settings) and blower.knob_inverted else 0,
         1 if valve_knob and panel.valve_knob_inverted else 0,
     ]
     return "PNL " + " ".join(str(value) for value in values)
@@ -91,7 +91,7 @@ def calibration_line(settings):
     calibration = settings.calibration
     paddle = calibration.for_channel(FlowChannel.PADDLE) if settings.pins.paddle_connected else None
     values = [
-        _pulses_per_liter(None, YF_S201_PULSES_PER_ML) if settings.pins.hall_connected else 0,
+        _pulses_per_liter(calibration.hall_or_nominal) if settings.pins.hall_connected else 0,
         _pulses_per_liter(paddle),
         _pulses_per_liter(calibration.for_channel(FlowChannel.REFERENCE)),
     ]

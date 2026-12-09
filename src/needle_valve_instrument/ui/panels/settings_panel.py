@@ -159,6 +159,7 @@ class SettingsPanel(QWidget):
         self.encoder_connected = QCheckBox("Encoder")
         self.valve_knob_connected = QCheckBox("Potenciómetro de la válvula")
         self.blower_connected = QCheckBox("Soplador")
+        self.blower_knob_connected = QCheckBox("Potenciómetro del soplador")
         self.display_connected = QCheckBox("Pantalla 16x2 I2C")
         checks = (
             self.paddle_connected,
@@ -167,6 +168,7 @@ class SettingsPanel(QWidget):
             self.encoder_connected,
             self.valve_knob_connected,
             self.blower_connected,
+            self.blower_knob_connected,
             self.display_connected,
         )
         for check in (reference, *checks):
@@ -377,6 +379,7 @@ class SettingsPanel(QWidget):
         self.hall_connected.setChecked(settings.pins.hall_connected)
         self.hall_pin.setValue(settings.pins.hall)
         self.blower_connected.setChecked(settings.blower.connected)
+        self.blower_knob_connected.setChecked(settings.blower.knob_connected)
         self.blower_pin.setValue(settings.blower.pwm_pin)
         self.knob_channel.setValue(settings.blower.knob_channel)
         self.knob_inverted.setChecked(settings.blower.knob_inverted)
@@ -425,9 +428,12 @@ class SettingsPanel(QWidget):
         self.encoder_group.setVisible(valve and self.encoder_connected.isChecked())
         self.valve_knob_connected.setVisible(valve)
         blower = self.blower_connected.isChecked()
+        blower_knob = blower and self.blower_knob_connected.isChecked()
+        self.blower_knob_connected.setVisible(blower)
         valve_knob = valve and self.valve_knob_connected.isChecked()
-        for row in (self.blower_pin, self.knob_channel, self.knob_inverted):
-            self.front_form.setRowVisible(row, blower)
+        self.front_form.setRowVisible(self.blower_pin, blower)
+        for row in (self.knob_channel, self.knob_inverted):
+            self.front_form.setRowVisible(row, blower_knob)
         for row in (self.valve_knob_channel, self.valve_knob_inverted):
             self.front_form.setRowVisible(row, valve_knob)
         self.front_group.setVisible(blower or valve_knob)
@@ -484,6 +490,7 @@ class SettingsPanel(QWidget):
             self.blower_pin.value(),
             self.knob_channel.value(),
             self.knob_inverted.isChecked(),
+            self.blower_knob_connected.isChecked(),
         )
         front_panel = FrontPanelSettings(
             self.display_connected.isChecked(),

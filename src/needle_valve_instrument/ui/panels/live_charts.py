@@ -6,7 +6,7 @@ import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QSplitter, QVBoxLayout, QWidget
 
-from needle_valve_instrument.domain.settings import ChartSettings, FlowChannel, has_valve
+from needle_valve_instrument.domain.settings import ChartSettings, FlowChannel, has_blower_knob, has_valve
 from needle_valve_instrument.domain.valve import opening_percent
 from needle_valve_instrument.ui.formatting import flow_unit_name
 from needle_valve_instrument.ui.theme import (
@@ -247,7 +247,7 @@ class LiveCharts(QWidget):
         self.times.append(self._clock_time(update.sample.t_ms))
         self.reference.append(self._value(readings.reference_ml_s, readings.reference_hz, self.reference_in_flow))
         self.paddle.append(self._value(readings.paddle_ml_s, readings.paddle_hz, self.paddle_in_flow))
-        self.hall.append(readings.hall_hz)
+        self.hall.append(self._value(readings.hall_ml_s, readings.hall_hz, True))
         blower = readings.blower_percent
         self.blower.append(NO_VALUE if blower is None else blower)
         self.opening.append(self._opening(update.sample.valve_position))
@@ -283,7 +283,7 @@ class LiveCharts(QWidget):
     def _show_opening_plot(self):
         settings = self.controller.settings
         valve = has_valve(settings)
-        blower = settings.blower.connected
+        blower = has_blower_knob(settings)
         shown = (valve or blower) and self.showing_opening
         self.opening_button.setVisible(valve or blower)
         self.opening_plot.setTitle(OPENING_TITLES[blower])
@@ -301,11 +301,11 @@ class LiveCharts(QWidget):
         self.paddle_in_flow = calibration.for_channel(FlowChannel.PADDLE) is not None
         shown = {self.reference_in_flow, self.paddle_in_flow} if paddle else {self.reference_in_flow}
         if settings.pins.hall_connected:
-            shown.add(False)
+            shown.add(True)
         mixed = len(shown) > 1
         self._place(self.reference_curve, mixed and not self.reference_in_flow)
         self._place(self.paddle_curve, mixed and not self.paddle_in_flow)
-        self._place(self.hall_curve, mixed)
+        self._place(self.hall_curve, False)
         self.flow_plot.getPlotItem().showAxis("right", mixed)
         self.flow_plot.setLabel("left", flow_unit_name(settings.units) if True in shown else RATE_LABEL)
 
@@ -326,7 +326,7 @@ class LiveCharts(QWidget):
         self.paddle_curve.setVisible(paddle)
         self.hall_curve.setVisible(hall)
         self.legend.setVisible(paddle or hall)
-        self.blower_curve.setVisible(settings.blower.connected)
+        self.blower_curve.setVisible(has_blower_knob(settings))
         self._redraw()
 
     def _redraw(self):

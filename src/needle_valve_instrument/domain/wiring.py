@@ -4,6 +4,7 @@ from enum import Enum
 from needle_valve_instrument.domain.settings import (
     ActuatorKind,
     EncoderKind,
+    has_blower_knob,
     has_encoder,
     has_valve,
     has_valve_knob,
@@ -111,6 +112,7 @@ class WiringPlan:
     blower: bool = False
     valve_knob: bool = False
     display: bool = False
+    blower_knob: bool = False
 
 
 def arduino_pin(pin):
@@ -292,18 +294,23 @@ BLOWER_INPUTS = DeviceTerminal(Device.BLOWER, "fases", "fases y Hall del soplado
 KNOB_PINS = (Hole("f", 25), Hole("f", 26), Hole("f", 27))
 FILTER_INPUT = Hole("a", 9)
 FILTER_OUTPUT = Hole("e", 7)
+BLOWER_KNOB_COMPONENTS = (Component(ComponentKind.POTENTIOMETER, "Potenciómetro 10 kΩ", KNOB_PINS),)
 BLOWER_COMPONENTS = (
-    Component(ComponentKind.POTENTIOMETER, "Potenciómetro 10 kΩ", KNOB_PINS),
     Component(ComponentKind.RESISTOR_10K, "10 kΩ", (Hole("c", 9), Hole("c", 7))),
     Component(ComponentKind.CAPACITOR, "10 µF", (Hole("b", 7), Rail("bottom", "-", 7))),
 )
 
 
-def _blower_wires(blower):
+def _blower_knob_wires(blower):
     return (
         (Hole("j", 25), Rail("top", "+", 25), WireRole.POWER),
         (Hole("j", 27), Rail("top", "-", 27), WireRole.GROUND),
         (Hole("j", 26), arduino_analog(blower.knob_channel), WireRole.KNOB),
+    )
+
+
+def _blower_wires(blower):
+    return (
         (arduino_pin(blower.pwm_pin), FILTER_INPUT, WireRole.BLOWER),
         (FILTER_OUTPUT, BLOWER_VR, WireRole.BLOWER),
         (Rail("top", "-", 3), BLOWER_DRIVER_GND, WireRole.GROUND),
@@ -346,6 +353,7 @@ def wiring_plan(settings):
     encoder = has_encoder(settings)
     hall = settings.pins.hall_connected
     blower = settings.blower.connected
+    blower_knob = has_blower_knob(settings)
     valve_knob = has_valve_knob(settings)
     display = settings.front_panel.display_connected
     breadboard = paddle or valve or hall or blower or display
@@ -356,6 +364,7 @@ def wiring_plan(settings):
         *(_motor_wires(settings.valve) if valve else ()),
         *(_encoder_wires(settings.encoder) if encoder else ()),
         *(_hall_wires(settings.pins) if hall else ()),
+        *(_blower_knob_wires(settings.blower) if blower_knob else ()),
         *(_blower_wires(settings.blower) if blower else ()),
         *(_valve_knob_wires(settings.front_panel) if valve_knob else ()),
         *(_display_wires() if display else ()),
@@ -364,6 +373,7 @@ def wiring_plan(settings):
     return WiringPlan(
         (
             *(COMPONENTS if paddle else ()),
+            *(BLOWER_KNOB_COMPONENTS if blower_knob else ()),
             *(BLOWER_COMPONENTS if blower else ()),
             *(VALVE_KNOB_COMPONENTS if valve_knob else ()),
         ),
@@ -376,4 +386,5 @@ def wiring_plan(settings):
         blower,
         valve_knob,
         display,
+        blower_knob,
     )

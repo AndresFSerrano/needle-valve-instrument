@@ -693,3 +693,32 @@ def test_chart_range_needs_a_maximum_above_the_minimum():
     flat = replace(InstrumentSettings(), chart=ChartSettings(True, 5.0, 5.0))
     assert SettingsIssue.INVALID_CHART_RANGE in validate_settings(flat)
     assert validate_settings(replace(InstrumentSettings(), chart=ChartSettings(True, 0.0, 50.0))) == []
+
+
+def test_blower_without_knob_keeps_the_driver_but_drops_the_potentiometer():
+    blower = BlowerSettings(connected=True, pwm_pin=6, knob_channel=2, knob_connected=False)
+    plan = wiring_plan(replace(InstrumentSettings(), blower=blower))
+    assert plan.blower
+    assert not plan.blower_knob
+    assert all(component.kind is not ComponentKind.POTENTIOMETER for component in plan.components)
+    assert all(wire.role is not WireRole.KNOB for wire in plan.wires)
+
+
+def test_calibration_follows_whether_the_yf_s201_is_in_the_line():
+    from needle_valve_instrument.domain.settings import Fluid, FluidCalibrations
+
+    alone = CalibrationSettings(reference=ChannelCalibration(0.0545))
+    together = CalibrationSettings(reference=ChannelCalibration(0.0731))
+    calibrations = FluidCalibrations(gas=alone, gas_with_hall=together)
+    measurement = MeasurementSettings(fluid=Fluid.GAS)
+    settings = replace(InstrumentSettings(), calibrations=calibrations, measurement=measurement)
+    assert settings.calibration == alone
+    with_hall = replace(settings, pins=replace(settings.pins, hall_connected=True))
+    assert with_hall.calibration == together
+
+
+def test_rate_offset_shifts_the_flow_and_never_goes_negative():
+    paddles = ChannelCalibration(0.258, offset_hz=-32.0)
+    assert paddles.flow_ml_s(63.1) == pytest.approx((63.1 + 32.0) / 0.258)
+    assert paddles.flow_ml_s(0.0) == 0.0
+    assert ChannelCalibration(0.5, offset_hz=10.0).flow_ml_s(4.0) == 0.0

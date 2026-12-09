@@ -54,7 +54,7 @@ def flow_unit_name(units):
 def flow_text(rate_hz, calibration, units):
     if calibration is None or calibration.pulses_per_ml <= 0:
         return decimal(rate_hz, 1), "pulsos/s"
-    return significant(units.flow_from_ml_s(rate_hz / calibration.pulses_per_ml)), flow_unit_name(units)
+    return significant(units.flow_from_ml_s(calibration.flow_ml_s(rate_hz))), flow_unit_name(units)
 
 
 def opening_text(position, valve, homing=None):

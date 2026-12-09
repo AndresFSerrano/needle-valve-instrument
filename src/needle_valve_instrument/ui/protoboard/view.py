@@ -172,8 +172,9 @@ class ProtoboardView(QWidget):
             draw_supply(painter)
         if self.plan.encoder is not EncoderKind.NONE:
             draw_encoder(painter, self.plan.encoder, bench.encoder if bench else None)
-        if self.plan.blower:
+        if self.plan.blower_knob:
             draw_potentiometer(painter, BLOWER_KNOB_COLUMN, bench.knob_percent if bench else None)
+        if self.plan.blower:
             draw_filter(painter)
             draw_blower_supply(painter)
             draw_blower_driver(painter)

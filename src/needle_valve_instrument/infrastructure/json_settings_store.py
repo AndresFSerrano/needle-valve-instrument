@@ -138,6 +138,7 @@ def _calibration(data):
     return CalibrationSettings(
         paddle=_channel_calibration(data.get("paddle")),
         reference=_channel_calibration(data.get("reference")),
+        hall=_channel_calibration(data.get("hall")),
     )
 
 
@@ -145,7 +146,12 @@ def _calibrations(data):
     if "calibrations" not in data:
         return FluidCalibrations(liquid=_calibration(data.get("calibration", {})))
     stored = data["calibrations"]
-    return FluidCalibrations(liquid=_calibration(stored.get("liquid", {})), gas=_calibration(stored.get("gas", {})))
+    return FluidCalibrations(
+        liquid=_calibration(stored.get("liquid", {})),
+        gas=_calibration(stored.get("gas", {})),
+        liquid_with_hall=_calibration(stored.get("liquid_with_hall", {})),
+        gas_with_hall=_calibration(stored.get("gas_with_hall", {})),
+    )
 
 
 def _motor(data):
