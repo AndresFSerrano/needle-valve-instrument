@@ -10,7 +10,7 @@
     "threshold_channel": 1,
     "paddle_connected": true,
     "hall": 5,
-    "hall_connected": true
+    "hall_connected": false
   },
   "valve": {
     "actuator": "four_phase",
@@ -46,7 +46,8 @@
     "connected": true,
     "pwm_pin": 6,
     "knob_channel": 2,
-    "knob_inverted": true
+    "knob_inverted": true,
+    "knob_connected": false
   },
   "front_panel": {
     "display_connected": false,
@@ -130,10 +131,226 @@
         "coefficient_uncertainties": [],
         "r_squared": null,
         "formula": "",
-        "volume_scale": 1.0
-      }
+        "volume_scale": 1.0,
+        "offset_hz": 0.0
+      },
+      "hall": null
     },
     "gas": {
+      "paddle": {
+        "pulses_per_ml": 0.25827067094215345,
+        "uncertainty": null,
+        "runs": [
+          {
+            "number": 1,
+            "duration_s": 40.0,
+            "paddle_pulses": 1004,
+            "reference_pulses": 476,
+            "volume_ml": 8953.333333333334,
+            "purpose": "calibration"
+          },
+          {
+            "number": 2,
+            "duration_s": 40.0,
+            "paddle_pulses": 1212,
+            "reference_pulses": 524,
+            "volume_ml": 9677.5,
+            "purpose": "calibration"
+          },
+          {
+            "number": 3,
+            "duration_s": 40.0,
+            "paddle_pulses": 1416,
+            "reference_pulses": 568,
+            "volume_ml": 10533.333333333332,
+            "purpose": "calibration"
+          },
+          {
+            "number": 4,
+            "duration_s": 40.0,
+            "paddle_pulses": 1528,
+            "reference_pulses": 596,
+            "volume_ml": 10928.333333333336,
+            "purpose": "calibration"
+          },
+          {
+            "number": 5,
+            "duration_s": 40.0,
+            "paddle_pulses": 1680,
+            "reference_pulses": 628,
+            "volume_ml": 11454.999999999998,
+            "purpose": "calibration"
+          },
+          {
+            "number": 6,
+            "duration_s": 40.0,
+            "paddle_pulses": 1856,
+            "reference_pulses": 676,
+            "volume_ml": 12245.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 7,
+            "duration_s": 40.0,
+            "paddle_pulses": 2060,
+            "reference_pulses": 708,
+            "volume_ml": 12837.499999999998,
+            "purpose": "calibration"
+          },
+          {
+            "number": 8,
+            "duration_s": 40.0,
+            "paddle_pulses": 2236,
+            "reference_pulses": 732,
+            "volume_ml": 13364.166666666668,
+            "purpose": "calibration"
+          },
+          {
+            "number": 9,
+            "duration_s": 40.0,
+            "paddle_pulses": 2424,
+            "reference_pulses": 760,
+            "volume_ml": 13956.666666666668,
+            "purpose": "calibration"
+          },
+          {
+            "number": 10,
+            "duration_s": 40.0,
+            "paddle_pulses": 2576,
+            "reference_pulses": 792,
+            "volume_ml": 14483.33333333333,
+            "purpose": "calibration"
+          },
+          {
+            "number": 11,
+            "duration_s": 40.0,
+            "paddle_pulses": 2524,
+            "reference_pulses": 840,
+            "volume_ml": 15536.66666666667,
+            "purpose": "calibration"
+          }
+        ],
+        "model": "proportional",
+        "coefficients": [],
+        "coefficient_uncertainties": [],
+        "r_squared": 0.9749232782539997,
+        "formula": "",
+        "volume_scale": 1.0,
+        "offset_hz": -32.01076593563505
+      },
+      "reference": {
+        "pulses_per_ml": 0.054517606591305494,
+        "uncertainty": 0.00015757139009081405,
+        "runs": [
+          {
+            "number": 1,
+            "duration_s": 40.0,
+            "paddle_pulses": 1004,
+            "reference_pulses": 476,
+            "volume_ml": 8953.333333333334,
+            "purpose": "calibration"
+          },
+          {
+            "number": 2,
+            "duration_s": 40.0,
+            "paddle_pulses": 1212,
+            "reference_pulses": 524,
+            "volume_ml": 9677.5,
+            "purpose": "calibration"
+          },
+          {
+            "number": 3,
+            "duration_s": 40.0,
+            "paddle_pulses": 1416,
+            "reference_pulses": 568,
+            "volume_ml": 10533.333333333332,
+            "purpose": "calibration"
+          },
+          {
+            "number": 4,
+            "duration_s": 40.0,
+            "paddle_pulses": 1528,
+            "reference_pulses": 596,
+            "volume_ml": 10928.333333333336,
+            "purpose": "calibration"
+          },
+          {
+            "number": 5,
+            "duration_s": 40.0,
+            "paddle_pulses": 1680,
+            "reference_pulses": 628,
+            "volume_ml": 11454.999999999998,
+            "purpose": "calibration"
+          },
+          {
+            "number": 6,
+            "duration_s": 40.0,
+            "paddle_pulses": 1856,
+            "reference_pulses": 676,
+            "volume_ml": 12245.0,
+            "purpose": "calibration"
+          },
+          {
+            "number": 7,
+            "duration_s": 40.0,
+            "paddle_pulses": 2060,
+            "reference_pulses": 708,
+            "volume_ml": 12837.499999999998,
+            "purpose": "calibration"
+          },
+          {
+            "number": 8,
+            "duration_s": 40.0,
+            "paddle_pulses": 2236,
+            "reference_pulses": 732,
+            "volume_ml": 13364.166666666668,
+            "purpose": "calibration"
+          },
+          {
+            "number": 9,
+            "duration_s": 40.0,
+            "paddle_pulses": 2424,
+            "reference_pulses": 760,
+            "volume_ml": 13956.666666666668,
+            "purpose": "calibration"
+          },
+          {
+            "number": 10,
+            "duration_s": 40.0,
+            "paddle_pulses": 2576,
+            "reference_pulses": 792,
+            "volume_ml": 14483.33333333333,
+            "purpose": "calibration"
+          },
+          {
+            "number": 11,
+            "duration_s": 40.0,
+            "paddle_pulses": 2524,
+            "reference_pulses": 840,
+            "volume_ml": 15536.66666666667,
+            "purpose": "calibration"
+          }
+        ],
+        "model": "proportional",
+        "coefficients": [
+          0.054517606591305494
+        ],
+        "coefficient_uncertainties": [
+          0.00015757139009081405
+        ],
+        "r_squared": 0.9968820398622027,
+        "formula": "",
+        "volume_scale": 1.0,
+        "offset_hz": 0.0
+      },
+      "hall": null
+    },
+    "liquid_with_hall": {
+      "paddle": null,
+      "reference": null,
+      "hall": null
+    },
+    "gas_with_hall": {
       "paddle": {
         "pulses_per_ml": 0.37749314916402427,
         "uncertainty": 0.008909305228162138,
@@ -228,7 +445,8 @@
         ],
         "r_squared": 0.8740428414962828,
         "formula": "",
-        "volume_scale": 1.0
+        "volume_scale": 1.0,
+        "offset_hz": 0.0
       },
       "reference": {
         "pulses_per_ml": 0.07310318094092427,
@@ -324,7 +542,24 @@
         ],
         "r_squared": 0.99778229661566,
         "formula": "",
-        "volume_scale": 1.0
+        "volume_scale": 1.0,
+        "offset_hz": 0.0
+      },
+      "hall": {
+        "pulses_per_ml": 0.2819302276060259,
+        "uncertainty": 0.0066353945877829995,
+        "runs": [],
+        "model": "proportional",
+        "coefficients": [
+          0.2819302276060259
+        ],
+        "coefficient_uncertainties": [
+          0.0066353945877829995
+        ],
+        "r_squared": 0.8723668137559119,
+        "formula": "",
+        "volume_scale": 1.0,
+        "offset_hz": 0.0
       }
     }
   },
