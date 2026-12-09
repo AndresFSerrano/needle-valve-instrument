@@ -4,9 +4,9 @@ from itertools import islice
 
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QSplitter, QVBoxLayout, QWidget
 
-from needle_valve_instrument.domain.settings import FlowChannel, has_valve
+from needle_valve_instrument.domain.settings import ChartSettings, FlowChannel, has_valve
 from needle_valve_instrument.domain.valve import opening_percent
 from needle_valve_instrument.ui.formatting import flow_unit_name
 from needle_valve_instrument.ui.theme import (
@@ -32,6 +32,8 @@ TAKE_COLORS = {True: ACCENT, False: DANGER}
 PAUSE_TEXTS = {False: "Detener gráfica", True: "Seguir midiendo"}
 OPENING_TEXTS = {False: "Ver apertura", True: "Ocultar apertura"}
 OPENING_TITLES = {False: "Apertura de la válvula", True: "Apertura y soplador"}
+AXIS_TEXTS = {False: "Eje Y automático", True: "Eje Y fijo"}
+AXIS_LIMIT = 1e6
 FLOW_SHARE = 3
 OPENING_SHARE = 2
 NO_VALUE = float("nan")
@@ -94,8 +96,20 @@ class LiveCharts(QWidget):
         self.pause_button = QPushButton(PAUSE_TEXTS[False])
         self.pause_button.setCheckable(True)
         self.pause_button.clicked.connect(self.set_paused)
+        chart = controller.settings.chart
+        self.axis_button = QPushButton(AXIS_TEXTS[chart.y_fixed])
+        self.axis_button.setCheckable(True)
+        self.axis_button.setChecked(chart.y_fixed)
+        self.axis_button.clicked.connect(self._axis_changed)
+        self.y_min = self._axis_spin(chart.y_min)
+        self.y_max = self._axis_spin(chart.y_max)
         toolbar = QHBoxLayout()
         toolbar.setContentsMargins(0, 0, 0, 0)
+        toolbar.addWidget(self.axis_button)
+        toolbar.addWidget(QLabel("mín"))
+        toolbar.addWidget(self.y_min)
+        toolbar.addWidget(QLabel("máx"))
+        toolbar.addWidget(self.y_max)
         toolbar.addStretch(1)
         toolbar.addWidget(self.opening_button)
         toolbar.addWidget(self.pause_button)
@@ -116,6 +130,36 @@ class LiveCharts(QWidget):
         controller.setpoint_changed.connect(self.show_setpoint)
         controller.recording_changed.connect(self.mark_take)
         self._settings_changed()
+        self._apply_axis(chart)
+
+    def _axis_spin(self, value):
+        spin = QDoubleSpinBox()
+        spin.setRange(0, AXIS_LIMIT)
+        spin.setDecimals(2)
+        spin.setValue(value)
+        spin.editingFinished.connect(self._axis_changed)
+        return spin
+
+    def _axis_changed(self):
+        fixed = self.axis_button.isChecked()
+        self.axis_button.setText(AXIS_TEXTS[fixed])
+        low, high = self.y_min.value(), self.y_max.value()
+        if high <= low:
+            high = low + 1
+            self.y_max.setValue(high)
+        chart = ChartSettings(fixed, low, high)
+        self.controller.set_chart(chart)
+        self._apply_axis(chart)
+
+    def _apply_axis(self, chart):
+        self.y_min.setEnabled(chart.y_fixed)
+        self.y_max.setEnabled(chart.y_fixed)
+        view = self.flow_plot.getPlotItem().getViewBox()
+        if chart.y_fixed:
+            view.disableAutoRange(axis=pg.ViewBox.YAxis)
+            view.setYRange(chart.y_min, chart.y_max, padding=0)
+        else:
+            view.enableAutoRange(axis=pg.ViewBox.YAxis)
 
     def _build_flow_plot(self):
         self.flow_plot = _clock_plot("Caudal")

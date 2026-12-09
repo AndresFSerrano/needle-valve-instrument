@@ -66,6 +66,7 @@ class SettingsIssue(Enum):
     VALVE_KNOB_CHANNEL_REPEATED = "El potenciómetro de la válvula no puede usar una entrada analógica ocupada"
     VALVE_KNOB_CHANNEL_OUT_OF_RANGE = "La placa no tiene la entrada analógica del potenciómetro de la válvula"
     DISPLAY_PINS_TAKEN = "La pantalla usa SDA y SCL, que ya tienen otra parte"
+    INVALID_CHART_RANGE = "El máximo del eje Y debe ser mayor que el mínimo"
 
 
 @dataclass(frozen=True)
@@ -280,6 +281,13 @@ class StorageSettings:
 
 
 @dataclass(frozen=True)
+class ChartSettings:
+    y_fixed: bool = False
+    y_min: float = 0.0
+    y_max: float = 10.0
+
+
+@dataclass(frozen=True)
 class InstrumentSettings:
     board: BoardSettings = field(default_factory=BoardSettings)
     pins: PinSettings = field(default_factory=PinSettings)
@@ -293,6 +301,7 @@ class InstrumentSettings:
     calibrations: FluidCalibrations = field(default_factory=FluidCalibrations)
     storage: StorageSettings = field(default_factory=StorageSettings)
     units: UnitSettings = field(default_factory=UnitSettings)
+    chart: ChartSettings = field(default_factory=ChartSettings)
 
     @property
     def calibration(self):
@@ -344,6 +353,8 @@ def validate_settings(settings):
         issues.extend(_home_switch_issues(settings, profile))
     issues.extend(_front_issues(settings, profile))
     issues.extend(_control_issues(settings.control))
+    if settings.chart.y_max <= settings.chart.y_min:
+        issues.append(SettingsIssue.INVALID_CHART_RANGE)
     return issues
 
 

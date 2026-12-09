@@ -14,6 +14,7 @@ from needle_valve_instrument.domain.settings import (
     CalibrationRun,
     CalibrationSettings,
     ChannelCalibration,
+    ChartSettings,
     ControlMethod,
     ControlSettings,
     EncoderKind,
@@ -40,6 +41,7 @@ MACHINE_KEYS = {
     "storage": ("arduino_cli_path",),
     "measurement": ("fluid",),
     "units": ("volume", "time"),
+    "chart": ("y_fixed", "y_min", "y_max"),
 }
 
 
@@ -213,6 +215,7 @@ def settings_from_dict(data):
         calibrations=_calibrations(data),
         storage=StorageSettings(**_known(StorageSettings, data.get("storage", {}))),
         units=_units(data.get("units", {})),
+        chart=ChartSettings(**_known(ChartSettings, data.get("chart", {}))),
     )
 
 

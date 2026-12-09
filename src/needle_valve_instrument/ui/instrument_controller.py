@@ -31,6 +31,7 @@ from needle_valve_instrument.application.use_cases.measurement import (
 from needle_valve_instrument.application.use_cases.motor import change_step_interval, jog_motor, jog_motor_turns
 from needle_valve_instrument.application.use_cases.sensor_comparison import compare_flow_sensors, run_points
 from needle_valve_instrument.application.use_cases.settings_management import (
+    change_chart,
     change_fluid,
     change_saved_run_purpose,
     discard_saved_run,
@@ -335,6 +336,11 @@ class InstrumentController(QObject):
         self._send_calibration()
         self.settings_changed.emit(self.settings)
         self.runs_changed.emit()
+
+    def set_chart(self, chart):
+        if chart == self.settings.chart:
+            return
+        self.settings = change_chart(self.store, self.settings, chart)
 
     def stop_motion(self):
         self._abort_tuning()

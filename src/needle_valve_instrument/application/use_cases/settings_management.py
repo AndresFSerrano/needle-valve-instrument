@@ -40,6 +40,10 @@ def change_fluid(store, settings, fluid):
     return save_settings(store, replace(settings, measurement=replace(settings.measurement, fluid=fluid)))
 
 
+def change_chart(store, settings, chart):
+    return save_settings(store, replace(settings, chart=chart))
+
+
 def _calibration_run(run):
     return CalibrationRun(
         run.number, run.duration_s, run.paddle_pulses, run.reference_pulses, run.volume_ml, run.purpose

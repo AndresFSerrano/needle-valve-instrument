@@ -278,6 +278,7 @@ def test_calibration_goes_to_the_shared_file_and_the_port_stays_on_the_machine(t
         "storage": {"arduino_cli_path": ""},
         "measurement": {"fluid": "gas"},
         "units": {"volume": "ml", "time": "s"},
+        "chart": {"y_fixed": False, "y_min": 0.0, "y_max": 10.0},
     }
     other_machine = JsonSettingsStore(tmp_path / "mac" / "settings.json", shared_path).load()
     assert other_machine.calibrations == settings.calibrations

@@ -576,6 +576,28 @@ def test_opening_chart_is_optional_and_follows_the_valve(application):
     controller.shutdown()
 
 
+def test_flow_axis_can_be_fixed_and_stays_saved(application):
+    controller = controller_with(simulated_settings())
+    charts = open_window(controller).live_charts
+    view = charts.flow_plot.getPlotItem().getViewBox()
+    assert not charts.y_min.isEnabled()
+    charts.axis_button.click()
+    charts.y_max.setValue(40)
+    charts.y_max.editingFinished.emit()
+    assert charts.axis_button.text() == "Eje Y fijo"
+    assert controller.settings.chart.y_fixed
+    assert controller.settings.chart.y_max == 40
+    assert view.viewRange()[1] == pytest.approx([0, 40])
+    controller.connect_board()
+    controller.set_position(controller.settings.valve.positions)
+    run_simulator(controller, 100)
+    assert view.viewRange()[1] == pytest.approx([0, 40])
+    charts.axis_button.click()
+    assert not controller.settings.chart.y_fixed
+    assert not charts.y_max.isEnabled()
+    controller.shutdown()
+
+
 def test_paddles_without_calibration_go_to_the_rate_axis(application):
     reference = ChannelCalibration(5.0, 0.1, (CalibrationRun(1, 10.0, 0, 300, 60.0),))
     calibrations = FluidCalibrations(CalibrationSettings(reference=reference))

@@ -18,6 +18,7 @@ from needle_valve_instrument.domain.settings import (
     BlowerSettings,
     CalibrationSettings,
     ChannelCalibration,
+    ChartSettings,
     ControlSettings,
     EncoderKind,
     EncoderSettings,
@@ -686,3 +687,9 @@ def test_blower_bridges_the_rails_without_paddles():
     plan = wiring_plan(settings)
     assert (Rail("bottom", "+", 1), Rail("top", "+", 1)) in {(wire.start, wire.end) for wire in plan.wires}
     assert plan.breadboard
+
+
+def test_chart_range_needs_a_maximum_above_the_minimum():
+    flat = replace(InstrumentSettings(), chart=ChartSettings(True, 5.0, 5.0))
+    assert SettingsIssue.INVALID_CHART_RANGE in validate_settings(flat)
+    assert validate_settings(replace(InstrumentSettings(), chart=ChartSettings(True, 0.0, 50.0))) == []
