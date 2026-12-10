@@ -41,7 +41,7 @@ stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 path = OUT / f"barrido_{stamp}.csv"
 with path.open("w", newline="", encoding="utf-8") as handle:
     writer = csv.writer(handle)
-    writer.writerow(["ciclo", "paso", "sentido", "apertura_pct", "motor_vueltas", "encoder_vueltas", "s401_hz", "paletas_hz", "s401_l_min", "paletas_l_min"])
+    writer.writerow(["ciclo", "paso", "sentido", "apertura_pct", "motor_vueltas", "encoder_vueltas", "s401_hz", "paletas_hz", "s201_hz", "s401_l_min", "paletas_l_min", "s201_l_min"])
     for index, percent in enumerate(percents):
         replica, step = divmod(index, len(cycle))
         direction = "sube" if step <= len(cycle) // 2 else "baja"
@@ -56,12 +56,14 @@ with path.open("w", newline="", encoding="utf-8") as handle:
         dt = (end.t_ms - start.t_ms) / 1000
         s401 = (end.reference_pulses - start.reference_pulses) / dt
         paddle = (end.paddle_pulses - start.paddle_pulses) / dt
+        hall = (end.hall_pulses - start.hall_pulses) / dt
         motor = steps_to_turns(end.motor_steps, settings.valve)
         encoder = encoder_turns(end.encoder_counts, settings.encoder) if end.encoder_counts is not None else ""
         q401 = calibration.reference.flow_ml_s(s401) * 0.06
         qpad = calibration.paddle.flow_ml_s(paddle) * 0.06
-        writer.writerow([replica + 1, step, direction, percent, f"{motor:.3f}", encoder if encoder == "" else f"{encoder:.3f}", f"{s401:.2f}", f"{paddle:.2f}", f"{q401:.2f}", f"{qpad:.2f}"])
+        qhall = calibration.hall_or_nominal.flow_ml_s(hall) * 0.06
+        writer.writerow([replica + 1, step, direction, percent, f"{motor:.3f}", encoder if encoder == "" else f"{encoder:.3f}", f"{s401:.2f}", f"{paddle:.2f}", f"{hall:.2f}", f"{q401:.2f}", f"{qpad:.2f}", f"{qhall:.2f}"])
         handle.flush()
-        print(f"r{replica + 1} {direction} {percent:5.1f} % | motor {motor:.2f} v | S401 {q401:5.2f} L/min | paletas {qpad:5.2f} L/min", flush=True)
+        print(f"r{replica + 1} {direction} {percent:5.1f} % | motor {motor:.2f} v | S401 {q401:5.2f} L/min | paletas {qpad:5.2f} | S201 {qhall:5.2f} L/min", flush=True)
 link.close()
 print("csv", path, flush=True)

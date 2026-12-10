@@ -10,7 +10,7 @@ from needle_valve_instrument.domain.flow_control import ControlMode
 from needle_valve_instrument.domain.settings import FlowChannel
 from needle_valve_instrument.main import build_controller
 
-HOLD_S = 60
+HOLD_S = 120
 SETTLE_CLOSED_S = 15
 RUNS = (
     ("paletas", FlowChannel.PADDLE, (21.0, 19.0, 17.5, 20.0)),
