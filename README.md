@@ -1,24 +1,26 @@
-# Medición de presión y flujo de gas con apertura controlada de una válvula de aguja
+# Control del caudal de aire con una válvula de aguja motorizada
 
 Proyecto final de Laboratorio Avanzado I (302711), Universidad de Antioquia, semestre 2026-2.
 
 Autores: Andrés Felipe Serrano Barrios y Cristian Alexis Gómez Jaramillo.
 
-Instrumento que abre una válvula de aguja con un motor de paso y mide el caudal resultante. Compara un sensor de paletas construido en el proyecto con un YF-S401 comercial, usando una probeta como referencia de volumen. Hasta ahora se calibró el YF-S401 con agua y con aire. La presión se agregará después con el sensor disponible en la universidad o con un Pirani.
+Instrumento que abre una válvula de aguja con un motor de paso, mide el caudal de aire que la atraviesa y lo lleva a un valor pedido. El caudal se mide a la salida con un YF-S401 y a la entrada con un sensor de paletas propio: el rotor de un YF-S201 reducido a cuatro aspas, leído por infrarrojo, que se probó en un cuerpo de jeringa y dentro de la carcasa original del YF-S201, donde también lo lee su sensor Hall. El aire lo impulsa un soplador BLDC alimentado directo de una fuente.
 
-![Pantalla de la aplicación, con datos del simulador](docs/pantalla.png)
+![Pantalla de la aplicación durante una medición](docs/pantalla_real.jpg)
 
-*Pantalla de la aplicación con datos del simulador.*
+*Pantalla de la aplicación con el montaje real: los tres caudales en L/min y la apertura.*
 
 ## Componentes
 
 | Parte | Elemento | Función |
 |---|---|---|
-| Variable de acción | Motor de paso 28BYJ-48 de 2048 pasos por vuelta, driver ULN2003 | Mueve la válvula en un recorrido de 2,5 vueltas |
+| Variable de acción | Motor de paso 28BYJ-48 de 2048 pasos por vuelta, driver ULN2003 | Mueve la válvula de aguja en un recorrido de 2,61 vueltas |
 | Posición | Encoder de un canal: sensor de herradura H2010 y disco ranurado o engranaje en el eje del motor | Compara el giro real con los pasos ordenados y encuentra el cero |
 | Cero, opcional | Final de carrera | Marca la válvula cerrada |
-| Sensor construido | Rotor de paletas, LED y receptor infrarrojos, comparador LM358 | Cuenta el paso de cada paleta por el haz |
-| Sensor de referencia | YF-S401 | Cuenta pulsos proporcionales al caudal |
+| Sensor construido | Rotor del YF-S201 con cuatro aspas, LED y receptor infrarrojos, comparador LM358, en cuerpo de jeringa o en la carcasa del YF-S201 | Cuenta el paso de cada aspa por el haz |
+| Sensor Hall | YF-S201, con el mismo rotor | Lee el rotor con su sensor original para comparar |
+| Sensor de salida | YF-S401 | Cuenta pulsos proporcionales al caudal que sale de la válvula |
+| Fuente de aire | Soplador Delta BFN0724SS-01, driver ZS-X11H y fuente UNI-T UTP1305 | Impulsa el aire; el caudal se fija con el voltaje |
 | Referencia de volumen | Probeta de 250 mL y jeringa de 60 mL | Calibra los sensores con líquido y con gas |
 | Control | Arduino Uno | Mide, mueve el motor y envía los datos por USB |
 
@@ -93,13 +95,13 @@ La aplicación funciona aunque falte alguna parte del montaje y tiene tres pesta
 | Configuración | Partes conectadas, conexiones cable por cable, placa, pines, motor, encoder, control, unidades y carpeta de datos |
 
 1. **Conectar** detecta la placa. Si aún no tiene el programa, **Cargar programa** lo instala.
-2. En Configuración, **Partes conectadas** marca lo que está montado, y lo demás desaparece de la pantalla y del esquema. Con solo el YF-S401, sus tres cables van directo al Arduino. **Unidades** fija el volumen (mL, L, cm³, m³, in³, ft³, gal o fl oz) y el tiempo (s, min o h), y el caudal se muestra en volumen por tiempo.
+2. En Configuración, **Partes conectadas** marca lo que está montado, y lo demás desaparece de la pantalla y del esquema. Marcar o no el **YF-S201** elige el juego de calibraciones de esa línea, porque la carcasa cambia la restricción del circuito. Con solo el YF-S401, sus tres cables van directo al Arduino. **Unidades** fija el volumen (mL, L, cm³, m³, in³, ft³, gal o fl oz) y el tiempo (s, min o h), y el caudal se muestra en volumen por tiempo.
 3. **Líquido** o **Gas**, en el encabezado, elige el fluido de trabajo.
 4. **Modo** define quién mueve la válvula. En **Manual** la mueven los mandos de **Motor y válvula**. En **Automático** se elige el sensor y el caudal deseado, que solo cuenta al pulsar **Aplicar** o Enter. La aplicación mueve la válvula hasta alcanzarlo, necesita la calibración guardada de ese sensor y oculta los mandos manuales salvo **Detener**. Con el método PID aparece además **Sintonizar**, y **Detener** cancela la sintonía.
 5. **Motor y válvula** muestra en grande la apertura real. La barra y la casilla fijan la apertura pedida, que se alcanza con **Ir**, y **Cerrar** y **Abrir** la mueven de a 1 %. Mientras se busca el cero, la apertura se muestra como «—», y si no se encontró, como «Sin cero». Al encontrarlo, debajo aparece la apertura que tenía la válvula al iniciar, que es lo que cerró hasta trancarse. La velocidad del motor es **Tiempo entre pasos**, en Configuración. **Fijar aquí** toma la apertura actual como 0 %. En el último 3 % del recorrido, hacia el 0 % o hacia el 100 %, el motor avanza con una sola bobina, con menos fuerza, para no trancar la aguja contra el tope.
 6. Cada paso de fluido aparece como una corrida. La corrida se cierra tras una pausa de más de 2 s o cuando la válvula empieza a moverse, y queda con su apertura y su fluido. En la tabla se escribe el volumen, y la columna **Uso** la marca como **Calibración** o **Prueba**. **Exportar** guarda la tabla en CSV, con el separador elegido, o en Excel.
 7. En la pestaña Calibración se elige el modelo y se ven sus coeficientes y su R². Al pulsar un punto se marca su corrida en la tabla, y **Descartar** la quita del ajuste. **Guardar** fija el modelo con sus corridas, que se pueden revisar al abrir de nuevo la aplicación.
-8. La gráfica en vivo usa la hora del computador y marca el inicio y el fin de cada toma. **Detener gráfica** muestra todo lo medido, hasta unas cuatro horas, sin dejar de medir. Con motor, **Ver apertura** agrega debajo la apertura de la válvula en el tiempo, la real y la pedida, en la misma escala de hora que el caudal. Si un sensor está calibrado y el otro no, el calibrado va en caudal a la izquierda y el otro en pulsos/s a la derecha.
+8. La gráfica en vivo usa la hora del computador y marca el inicio y el fin de cada toma. **Detener gráfica** muestra todo lo medido, hasta unas cuatro horas, sin dejar de medir. Con motor, **Ver apertura** agrega debajo la apertura de la válvula en el tiempo, la real y la pedida, en la misma escala de hora que el caudal. Los tres sensores se muestran en caudal; el YF-S201 usa su calibración o, si no la tiene, el valor nominal de su hoja de datos. **Eje Y automático** cambia a **Eje Y fijo** con un mínimo y un máximo, que quedan guardados.
 9. **Tomar datos** guarda la toma en `datos/`.
 
 La calibración y el montaje se guardan en `config/instrument.json`, que va en el repositorio, así que cada commit los lleva a los demás computadores. El puerto, la ruta de arduino-cli, el fluido y las unidades quedan en cada computador.
@@ -148,6 +150,8 @@ Las pruebas se corren con `python -m pytest`.
 
 ## Estado
 
-Probado con un Arduino Uno en Windows y Mac, y con el simulador. El motor y el encoder se probaron sin la válvula: el motor da una vuelta en 5 s con 2441 µs entre pasos, y el encoder sigue su giro con un disco de 20 ranuras. Con agua, el YF-S401 dio *k* = 4,87 ± 0,10 pulsos por mL con el modelo proporcional. Con aire empujado por jeringa, los pulsos siguen *N* = *k* (*V* − *V₀*), con *k* = 5,05 ± 0,19 pulsos por mL y *V₀* ≈ 14 mL. La pendiente coincide con la del agua, y *V₀* es el aire que pasa al arrancar y al terminar cada empujón sin mover la turbina, porque el roce del eje la mantiene quieta hasta que el caudal supera un mínimo.
+Probado con un Arduino Uno en Windows y Mac, y con el simulador. Con agua, el YF-S401 dio *k* = 4,87 ± 0,10 pulsos por mL; con aire empujado por jeringa, *N* = *k* (*V* − *V₀*) con *k* = 5,05 ± 0,19 pulsos por mL y *V₀* ≈ 14 mL.
 
-Falta montar el motor en la válvula para validar la búsqueda del cero y medir la curva de la válvula con agua, armar el sensor de paletas y probar en Linux.
+Con el motor montado en la válvula y el soplador como fuente se midió la curva de caudal contra apertura en cinco réplicas: corte entre el 7,5 y el 12,5 % de apertura, histéresis entre el 10 y el 35 % y saturación por encima del 40 %. El modelo de válvula instalada con característica lineal ajustó mejor que el de apertura rápida y el isoporcentual, con autoridad *N* ≈ 0,01. El sensor de paletas en cuerpo de jeringa repite como el YF-S401 pero pierde aire antes de la válvula; en la carcasa del YF-S201 la fuga baja y el rango crece, con una dispersión cinco veces mayor, y la lectura infrarroja coincide con la del Hall. El control por búsqueda alcanza el caudal pedido fuera de la zona de corte y oscila dentro de ella.
+
+Los datos, las gráficas y los scripts de esas pruebas están en `ensayos/2026-12-09-valvula/`. La búsqueda automática del cero se probó sin la válvula; con la válvula acoplada el cero se fija con la válvula cerrada a mano. Falta medir el caudal real del soplador con una referencia de volumen, sellar los orificios del sensor de paletas y probar en Linux.
