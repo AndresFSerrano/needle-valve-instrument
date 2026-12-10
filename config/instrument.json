@@ -10,7 +10,7 @@
     "threshold_channel": 1,
     "paddle_connected": true,
     "hall": 5,
-    "hall_connected": false
+    "hall_connected": true
   },
   "valve": {
     "actuator": "four_phase",
@@ -43,17 +43,7 @@
     "pin": 12
   },
   "blower": {
-    "connected": true,
-    "pwm_pin": 6,
-    "knob_channel": 2,
-    "knob_inverted": true,
-    "knob_connected": false
-  },
-  "front_panel": {
-    "display_connected": false,
-    "valve_knob_connected": false,
-    "valve_knob_channel": 3,
-    "valve_knob_inverted": true
+    "connected": true
   },
   "measurement": {
     "run_channel": "reference",
