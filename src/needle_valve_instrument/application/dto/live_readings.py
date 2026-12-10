@@ -12,5 +12,4 @@ class LiveReadings:
     encoder_turns: float | None
     lost_turns: float | None
     hall_hz: float = 0.0
-    blower_percent: float | None = None
     hall_ml_s: float | None = None

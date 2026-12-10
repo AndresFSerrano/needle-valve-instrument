@@ -13,15 +13,12 @@ from needle_valve_instrument.ui.protoboard.parts import (
     draw_blower_supply,
     draw_board_components,
     draw_breadboard,
-    draw_display,
     draw_driver,
     draw_encoder,
-    draw_filter,
     draw_flow_sensor,
     draw_inlet_sensor,
     draw_motor,
     draw_panel,
-    draw_potentiometer,
     draw_supply,
     draw_tube,
     draw_valve,
@@ -41,14 +38,9 @@ ROLE_COLORS = {
     WireRole.MOTOR: "#d9539c",
     WireRole.ENCODER: "#6f4bd8",
     WireRole.HALL: "#8cc63f",
-    WireRole.KNOB: "#607d8b",
     WireRole.BLOWER: "#00897b",
-    WireRole.VALVE_KNOB: "#5c6bc0",
-    WireRole.DISPLAY: "#c2185b",
 }
 DIM_ALPHA = 42
-BLOWER_KNOB_COLUMN = 25
-VALVE_KNOB_COLUMN = 16
 WIRE_WIDTH = 4.6
 SELECTED_WIDTH = 6.6
 CAP_RADIUS = 9.5
@@ -57,7 +49,6 @@ GLOW_WIDTH = 4.0
 GLOW_INTERVAL_MS = 30
 ROLE_SIGNALS = {
     WireRole.HALL: BenchSignal.HALL,
-    WireRole.KNOB: BenchSignal.KNOB,
     WireRole.ENCODER: BenchSignal.ENCODER,
     WireRole.REFERENCE: BenchSignal.REFERENCE,
     WireRole.PADDLE: BenchSignal.PADDLE,
@@ -172,17 +163,10 @@ class ProtoboardView(QWidget):
             draw_supply(painter)
         if self.plan.encoder is not EncoderKind.NONE:
             draw_encoder(painter, self.plan.encoder, bench.encoder if bench else None)
-        if self.plan.blower_knob:
-            draw_potentiometer(painter, BLOWER_KNOB_COLUMN, bench.knob_percent if bench else None)
         if self.plan.blower:
-            draw_filter(painter)
             draw_blower_supply(painter)
             draw_blower_driver(painter)
             draw_blower(painter)
-        if self.plan.display:
-            draw_display(painter)
-        if self.plan.valve_knob:
-            draw_potentiometer(painter, VALVE_KNOB_COLUMN, bench.valve_knob_percent if bench else None)
 
     def _draw_wires(self, painter):
         now_ms = self.clock.elapsed()

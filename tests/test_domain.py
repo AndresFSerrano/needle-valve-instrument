@@ -23,7 +23,6 @@ from needle_valve_instrument.domain.settings import (
     EncoderKind,
     EncoderSettings,
     FlowChannel,
-    FrontPanelSettings,
     InstrumentSettings,
     MeasurementSettings,
     MotorSettings,
@@ -56,7 +55,7 @@ from needle_valve_instrument.domain.valve import (
     turns_per_minute,
     valve_curve,
 )
-from needle_valve_instrument.domain.wiring import ComponentKind, Hole, Rail, WireRole, wiring_plan
+from needle_valve_instrument.domain.wiring import Rail, WireRole, wiring_plan
 
 
 def sample(t_ms, reference=0, paddle=0):
@@ -561,70 +560,20 @@ def test_opening_and_position_convert_both_ways():
     assert position_from_opening(55.0, valve) == pytest.approx(5.5)
 
 
-def _front(**changes):
+def _with_hall(**changes):
     settings = InstrumentSettings()
     pins = replace(settings.pins, hall=5, hall_connected=True)
-    blower = BlowerSettings(connected=True, pwm_pin=6, knob_channel=2)
-    panel = FrontPanelSettings(display_connected=True, valve_knob_connected=True, valve_knob_channel=3)
-    return replace(settings, pins=pins, blower=blower, front_panel=panel, **changes)
+    return replace(settings, pins=pins, blower=BlowerSettings(connected=True), **changes)
 
 
-def test_planned_front_panel_pins_are_valid_on_the_uno():
-    assert validate_settings(_front()) == []
+def test_hall_and_blower_are_valid_on_the_uno():
+    assert validate_settings(_with_hall()) == []
 
 
 def test_hall_on_the_encoder_pin_is_rejected():
-    settings = _front()
+    settings = _with_hall()
     settings = replace(settings, pins=replace(settings.pins, hall=4))
     assert SettingsIssue.HALL_PIN_REPEATED in validate_settings(settings)
-
-
-def test_blower_needs_a_pwm_pin():
-    settings = replace(_front(), blower=BlowerSettings(connected=True, pwm_pin=7, knob_channel=2))
-    issues = validate_settings(settings)
-    assert SettingsIssue.BLOWER_PIN_WITHOUT_PWM in issues
-
-
-def test_knob_on_sda_collides_with_the_display():
-    settings = replace(_front(), blower=BlowerSettings(connected=True, pwm_pin=6, knob_channel=4))
-    assert SettingsIssue.DISPLAY_PINS_TAKEN in validate_settings(settings)
-
-
-def test_default_valve_knob_on_a5_is_valid_without_the_display():
-    settings = replace(InstrumentSettings(), front_panel=FrontPanelSettings(valve_knob_connected=True))
-    assert validate_settings(settings) == []
-
-
-def test_valve_knob_on_a5_takes_the_display_pins_on_the_uno():
-    panel = FrontPanelSettings(display_connected=True, valve_knob_connected=True, valve_knob_channel=5)
-    assert validate_settings(replace(_front(), front_panel=panel)) == [SettingsIssue.DISPLAY_PINS_TAKEN]
-
-
-def test_valve_knob_cannot_share_the_blower_knob():
-    settings = _front()
-    settings = replace(settings, front_panel=replace(settings.front_panel, valve_knob_channel=2))
-    assert SettingsIssue.VALVE_KNOB_CHANNEL_REPEATED in validate_settings(settings)
-
-
-def test_valve_knob_must_exist_on_the_board():
-    settings = _front()
-    settings = replace(settings, front_panel=replace(settings.front_panel, valve_knob_channel=6))
-    assert SettingsIssue.VALVE_KNOB_CHANNEL_OUT_OF_RANGE in validate_settings(settings)
-
-
-def test_valve_knob_is_ignored_without_a_valve():
-    settings = _front(valve=ValveSettings(actuator=ActuatorKind.NONE))
-    settings = replace(settings, front_panel=replace(settings.front_panel, valve_knob_channel=2))
-    assert SettingsIssue.VALVE_KNOB_CHANNEL_REPEATED not in validate_settings(settings)
-
-
-def front_panel_settings():
-    return replace(
-        InstrumentSettings(),
-        pins=PinSettings(hall_connected=True, hall=5),
-        blower=BlowerSettings(connected=True, pwm_pin=6, knob_channel=2),
-        front_panel=FrontPanelSettings(display_connected=True, valve_knob_connected=True, valve_knob_channel=3),
-    )
 
 
 def wire_ends(plan):
@@ -632,76 +581,25 @@ def wire_ends(plan):
 
 
 def test_hall_sensor_takes_rails_and_its_pin():
-    ends = wire_ends(wiring_plan(front_panel_settings()))
+    ends = wire_ends(wiring_plan(_with_hall()))
     assert ends[("cable amarillo del YF-S201", "pin 5 del Arduino")] is WireRole.HALL
     assert ends[("cable rojo del YF-S201", "riel + de abajo (col. 16)")] is WireRole.POWER
     assert ends[("cable negro del YF-S201", "riel − de abajo (col. 17)")] is WireRole.GROUND
 
 
-def test_blower_knob_and_rc_filter_feed_the_driver():
-    plan = wiring_plan(front_panel_settings())
+def test_blower_runs_from_its_own_supply_without_the_arduino():
+    plan = wiring_plan(_with_hall())
     ends = wire_ends(plan)
-    assert ends[("j26", "A2 del Arduino")] is WireRole.KNOB
-    assert ends[("pin 6 del Arduino", "a9")] is WireRole.BLOWER
-    assert ends[("e7", "VR del driver BLDC")] is WireRole.BLOWER
-    assert ends[("riel − de arriba (col. 3)", "GND del driver BLDC")] is WireRole.GROUND
-    filters = {component.label: component.terminals for component in plan.components}
-    assert (Hole("c", 9), Hole("c", 7)) in {component.terminals for component in plan.components}
-    assert filters["10 µF"] == (Hole("b", 7), Rail("bottom", "-", 7))
-    assert filters["Potenciómetro 10 kΩ"] == (Hole("f", 25), Hole("f", 26), Hole("f", 27))
+    assert ends[("+ de la fuente de 24 V", "P+ del driver BLDC")] is WireRole.POWER
+    assert ends[("− de la fuente de 24 V", "P− del driver BLDC")] is WireRole.GROUND
+    assert all("Arduino" not in wire.start.label for wire in plan.wires if wire.role is WireRole.BLOWER)
     assert plan.blower
-
-
-def test_valve_knob_takes_the_top_rails_and_its_analog_input():
-    plan = wiring_plan(front_panel_settings())
-    ends = wire_ends(plan)
-    assert ends[("j16", "riel + de arriba (col. 16)")] is WireRole.POWER
-    assert ends[("j18", "riel − de arriba (col. 18)")] is WireRole.GROUND
-    assert ends[("j17", "A3 del Arduino")] is WireRole.VALVE_KNOB
-    knobs = [component.terminals for component in plan.components if component.kind is ComponentKind.POTENTIOMETER]
-    assert (Hole("f", 16), Hole("f", 17), Hole("f", 18)) in knobs
-    assert plan.valve_knob
-    no_valve = replace(front_panel_settings(), valve=ValveSettings(actuator=ActuatorKind.NONE))
-    assert not wiring_plan(no_valve).valve_knob
-    assert WireRole.VALVE_KNOB not in {wire.role for wire in wiring_plan(no_valve).wires}
-
-
-def test_valve_knob_alone_bridges_the_rails():
-    panel = FrontPanelSettings(valve_knob_connected=True)
-    settings = replace(InstrumentSettings(), pins=PinSettings(paddle_connected=False), front_panel=panel)
-    wires = {(wire.start, wire.end) for wire in wiring_plan(settings).wires}
-    assert (Rail("bottom", "+", 1), Rail("top", "+", 1)) in wires
-    assert (Rail("bottom", "-", 2), Rail("top", "-", 2)) in wires
-
-
-def test_display_uses_i2c_pins_and_rails():
-    ends = wire_ends(wiring_plan(front_panel_settings()))
-    assert ends[("SDA de la pantalla", "SDA del Arduino")] is WireRole.DISPLAY
-    assert ends[("SCL de la pantalla", "SCL del Arduino")] is WireRole.DISPLAY
-    assert ends[("GND de la pantalla", "riel − de abajo (col. 5)")] is WireRole.GROUND
-    assert ends[("VCC de la pantalla", "riel + de abajo (col. 6)")] is WireRole.POWER
-
-
-def test_blower_bridges_the_rails_without_paddles():
-    settings = replace(front_panel_settings(), pins=PinSettings(paddle_connected=False))
-    plan = wiring_plan(settings)
-    assert (Rail("bottom", "+", 1), Rail("top", "+", 1)) in {(wire.start, wire.end) for wire in plan.wires}
-    assert plan.breadboard
 
 
 def test_chart_range_needs_a_maximum_above_the_minimum():
     flat = replace(InstrumentSettings(), chart=ChartSettings(True, 5.0, 5.0))
     assert SettingsIssue.INVALID_CHART_RANGE in validate_settings(flat)
     assert validate_settings(replace(InstrumentSettings(), chart=ChartSettings(True, 0.0, 50.0))) == []
-
-
-def test_blower_without_knob_keeps_the_driver_but_drops_the_potentiometer():
-    blower = BlowerSettings(connected=True, pwm_pin=6, knob_channel=2, knob_connected=False)
-    plan = wiring_plan(replace(InstrumentSettings(), blower=blower))
-    assert plan.blower
-    assert not plan.blower_knob
-    assert all(component.kind is not ComponentKind.POTENTIOMETER for component in plan.components)
-    assert all(wire.role is not WireRole.KNOB for wire in plan.wires)
 
 
 def test_calibration_follows_whether_the_yf_s201_is_in_the_line():

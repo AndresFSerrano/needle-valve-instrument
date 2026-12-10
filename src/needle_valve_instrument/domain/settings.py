@@ -61,12 +61,6 @@ class SettingsIssue(Enum):
     INVALID_TUNING_STEP = "El escalón de sintonía debe estar entre 0 y 100 %"
     HALL_PIN_REPEATED = "El pin del YF-S201 no puede coincidir con otro"
     HALL_PIN_WITHOUT_CHANGE = "El pin del YF-S201 no admite interrupciones por cambio en esta placa"
-    BLOWER_PIN_REPEATED = "El pin del soplador no puede coincidir con otro"
-    BLOWER_PIN_WITHOUT_PWM = "El pin del soplador no tiene PWM en esta placa"
-    KNOB_CHANNEL_REPEATED = "El potenciómetro no puede usar una entrada analógica ocupada"
-    VALVE_KNOB_CHANNEL_REPEATED = "El potenciómetro de la válvula no puede usar una entrada analógica ocupada"
-    VALVE_KNOB_CHANNEL_OUT_OF_RANGE = "La placa no tiene la entrada analógica del potenciómetro de la válvula"
-    DISPLAY_PINS_TAKEN = "La pantalla usa SDA y SCL, que ya tienen otra parte"
     INVALID_CHART_RANGE = "El máximo del eje Y debe ser mayor que el mínimo"
 
 
@@ -190,18 +184,6 @@ class HomeSwitchSettings:
 @dataclass(frozen=True)
 class BlowerSettings:
     connected: bool = False
-    pwm_pin: int = 6
-    knob_channel: int = 2
-    knob_inverted: bool = False
-    knob_connected: bool = True
-
-
-@dataclass(frozen=True)
-class FrontPanelSettings:
-    display_connected: bool = False
-    valve_knob_connected: bool = False
-    valve_knob_channel: int = 5
-    valve_knob_inverted: bool = False
 
 
 @dataclass(frozen=True)
@@ -314,7 +296,6 @@ class InstrumentSettings:
     encoder: EncoderSettings = field(default_factory=EncoderSettings)
     home_switch: HomeSwitchSettings = field(default_factory=HomeSwitchSettings)
     blower: BlowerSettings = field(default_factory=BlowerSettings)
-    front_panel: FrontPanelSettings = field(default_factory=FrontPanelSettings)
     measurement: MeasurementSettings = field(default_factory=MeasurementSettings)
     control: ControlSettings = field(default_factory=ControlSettings)
     calibrations: FluidCalibrations = field(default_factory=FluidCalibrations)
@@ -331,10 +312,6 @@ def flow_channels(settings):
     if settings.pins.paddle_connected:
         return (FlowChannel.REFERENCE, FlowChannel.PADDLE)
     return (FlowChannel.REFERENCE,)
-
-
-def has_blower_knob(settings):
-    return settings.blower.connected and settings.blower.knob_connected
 
 
 def has_valve(settings):
@@ -361,10 +338,6 @@ def pulse_pins(settings):
     return used
 
 
-def has_valve_knob(settings):
-    return has_valve(settings) and settings.front_panel.valve_knob_connected
-
-
 def validate_settings(settings):
     profile = board_profile(settings.board.fqbn)
     issues = _sensor_issues(settings.pins, profile)
@@ -374,7 +347,7 @@ def validate_settings(settings):
         issues.extend(_encoder_issues(settings))
     if has_home_switch(settings):
         issues.extend(_home_switch_issues(settings, profile))
-    issues.extend(_front_issues(settings, profile))
+    issues.extend(_hall_issues(settings, profile))
     issues.extend(_control_issues(settings.control))
     if settings.chart.y_max <= settings.chart.y_min:
         issues.append(SettingsIssue.INVALID_CHART_RANGE)
@@ -396,7 +369,7 @@ def _occupied_pins(settings, profile):
     return occupied
 
 
-def _front_issues(settings, profile):
+def _hall_issues(settings, profile):
     issues = []
     occupied = _occupied_pins(settings, profile)
     pins = settings.pins
@@ -406,30 +379,6 @@ def _front_issues(settings, profile):
         if pins.hall not in profile.change_pins:
             issues.append(SettingsIssue.HALL_PIN_WITHOUT_CHANGE)
         occupied.append(pins.hall)
-    blower = settings.blower
-    if blower.connected:
-        if blower.pwm_pin in occupied:
-            issues.append(SettingsIssue.BLOWER_PIN_REPEATED)
-        if blower.pwm_pin not in profile.pwm_pins:
-            issues.append(SettingsIssue.BLOWER_PIN_WITHOUT_PWM)
-        occupied.append(blower.pwm_pin)
-    if has_blower_knob(settings):
-        knob = profile.analog_pin(blower.knob_channel)
-        if knob in occupied:
-            issues.append(SettingsIssue.KNOB_CHANNEL_REPEATED)
-        if blower.knob_channel >= profile.analog_channels:
-            issues.append(SettingsIssue.ANALOG_CHANNEL_OUT_OF_RANGE)
-        occupied.append(knob)
-    if has_valve_knob(settings):
-        channel = settings.front_panel.valve_knob_channel
-        knob = profile.analog_pin(channel)
-        if knob in occupied:
-            issues.append(SettingsIssue.VALVE_KNOB_CHANNEL_REPEATED)
-        if not 0 <= channel < profile.analog_channels:
-            issues.append(SettingsIssue.VALVE_KNOB_CHANNEL_OUT_OF_RANGE)
-        occupied.append(knob)
-    if settings.front_panel.display_connected and set(profile.i2c_pins).intersection(occupied):
-        issues.append(SettingsIssue.DISPLAY_PINS_TAKEN)
     return issues
 
 

@@ -21,7 +21,6 @@ from needle_valve_instrument.domain.settings import (
     FlowChannel,
     Fluid,
     FluidCalibrations,
-    FrontPanelSettings,
     HomeSwitchSettings,
     InstrumentSettings,
     MeasurementSettings,
@@ -501,34 +500,24 @@ def front_settings():
     return replace(
         settings,
         pins=replace(settings.pins, hall=5, hall_connected=True),
-        blower=BlowerSettings(connected=True, pwm_pin=6, knob_channel=2),
-        front_panel=FrontPanelSettings(display_connected=True, valve_knob_connected=True, valve_knob_channel=3),
+        blower=BlowerSettings(connected=True),
     )
 
 
-def test_panel_line_carries_hall_blower_valve_knob_and_display():
-    assert panel_line(front_settings()) == "PNL 5 6 2 3 1 0 0"
+def test_panel_line_only_carries_the_hall_pin():
+    assert panel_line(front_settings()) == "PNL 5 -1 -1 -1 0 0 0"
+    without_hall = replace(front_settings(), pins=replace(front_settings().pins, hall_connected=False))
+    assert panel_line(without_hall) == "PNL -1 -1 -1 -1 0 0 0"
 
 
-def test_panel_line_leaves_out_the_valve_knob_without_a_valve():
-    settings = replace(front_settings(), valve=ValveSettings(actuator=ActuatorKind.NONE))
-    assert panel_line(settings) == "PNL 5 6 2 -1 1 0 0"
-
-
-def test_panel_line_flags_an_inverted_valve_knob():
-    settings = front_settings()
-    settings = replace(settings, front_panel=replace(settings.front_panel, valve_knob_inverted=True))
-    assert panel_line(settings) == "PNL 5 6 2 3 1 0 1"
-
-
-def test_old_button_keys_still_load(tmp_path):
+def test_old_knob_and_display_keys_still_load(tmp_path):
     shared = tmp_path / "instrument.json"
     shared.write_text(
-        '{"front_panel": {"display_connected": true, "buttons_connected": true, "open_pin": 7, "close_pin": 17}}',
+        '{"front_panel": {"display_connected": true}, "blower": {"connected": true, "pwm_pin": 6, "knob_channel": 2}}',
         encoding="utf-8",
     )
     loaded = JsonSettingsStore(tmp_path / "settings.json", shared).load()
-    assert loaded.front_panel == FrontPanelSettings(display_connected=True)
+    assert loaded.blower == BlowerSettings(connected=True)
 
 
 def test_calibration_line_sends_pulses_per_liter_and_the_nominal_hall_factor():
@@ -551,23 +540,10 @@ def test_parse_sample_from_older_firmware_has_no_hall_or_blower():
     assert sample.blower_percent is None
 
 
-def test_front_panel_settings_round_trip(tmp_path):
+def test_blower_and_hall_settings_round_trip(tmp_path):
     store = JsonSettingsStore(tmp_path / "settings.json")
     settings = front_settings()
     store.save(settings)
     loaded = store.load()
     assert loaded.blower == settings.blower
-    assert loaded.front_panel == settings.front_panel
     assert loaded.pins.hall_connected
-
-
-def test_panel_line_flags_an_inverted_knob():
-    settings = front_settings()
-    settings = replace(settings, blower=replace(settings.blower, knob_inverted=True))
-    assert panel_line(settings) == "PNL 5 6 2 3 1 1 0"
-
-
-def test_panel_line_leaves_out_a_disconnected_blower_knob():
-    settings = front_settings()
-    settings = replace(settings, blower=replace(settings.blower, knob_connected=False, knob_inverted=True))
-    assert panel_line(settings) == "PNL 5 6 -1 3 1 0 0"

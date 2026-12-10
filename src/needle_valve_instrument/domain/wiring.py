@@ -4,10 +4,8 @@ from enum import Enum
 from needle_valve_instrument.domain.settings import (
     ActuatorKind,
     EncoderKind,
-    has_blower_knob,
     has_encoder,
     has_valve,
-    has_valve_knob,
 )
 
 
@@ -24,7 +22,6 @@ class Device(Enum):
     BLOWER_DRIVER = "blower_driver"
     BLOWER_SUPPLY = "blower_supply"
     BLOWER = "blower"
-    DISPLAY = "display"
 
 
 class WireRole(Enum):
@@ -40,10 +37,7 @@ class WireRole(Enum):
     MOTOR = "motor"
     ENCODER = "encoder"
     HALL = "hall"
-    KNOB = "knob"
     BLOWER = "blower"
-    VALVE_KNOB = "valve_knob"
-    DISPLAY = "display"
 
 
 class ComponentKind(Enum):
@@ -51,8 +45,6 @@ class ComponentKind(Enum):
     TRIMMER = "trimmer"
     RESISTOR_10K = "resistor_10k"
     RESISTOR_220 = "resistor_220"
-    POTENTIOMETER = "potentiometer"
-    CAPACITOR = "capacitor"
 
 
 @dataclass(frozen=True)
@@ -110,9 +102,6 @@ class WiringPlan:
     breadboard: bool = True
     hall: bool = False
     blower: bool = False
-    valve_knob: bool = False
-    display: bool = False
-    blower_knob: bool = False
 
 
 def arduino_pin(pin):
@@ -126,8 +115,6 @@ def arduino_analog(channel):
 ARDUINO_5V = DeviceTerminal(Device.ARDUINO, "5V", "5V del Arduino")
 ARDUINO_GND = DeviceTerminal(Device.ARDUINO, "GND", "GND del Arduino")
 ARDUINO_DIGITAL_GND = DeviceTerminal(Device.ARDUINO, "GND_DIGITAL", "GND junto al pin 13")
-ARDUINO_SDA = DeviceTerminal(Device.ARDUINO, "SDA", "SDA del Arduino")
-ARDUINO_SCL = DeviceTerminal(Device.ARDUINO, "SCL", "SCL del Arduino")
 RECEIVER_LONG = DeviceTerminal(Device.RECEIVER, "larga", "pata larga del receptor IR")
 RECEIVER_SHORT = DeviceTerminal(Device.RECEIVER, "corta", "pata corta del receptor IR")
 LED_LONG = DeviceTerminal(Device.LED, "larga", "pata larga del LED IR")
@@ -283,67 +270,19 @@ def _hall_wires(pins):
     )
 
 
-BLOWER_VR = DeviceTerminal(Device.BLOWER_DRIVER, "VR", "VR del driver BLDC")
-BLOWER_DRIVER_GND = DeviceTerminal(Device.BLOWER_DRIVER, "GND", "GND del driver BLDC")
 BLOWER_DRIVER_POSITIVE = DeviceTerminal(Device.BLOWER_DRIVER, "P+", "P+ del driver BLDC")
 BLOWER_DRIVER_NEGATIVE = DeviceTerminal(Device.BLOWER_DRIVER, "P−", "P− del driver BLDC")
 BLOWER_DRIVER_OUTPUTS = DeviceTerminal(Device.BLOWER_DRIVER, DRIVER_OUTPUTS, "fases y Hall del driver BLDC")
-BLOWER_SUPPLY_POSITIVE = DeviceTerminal(Device.BLOWER_SUPPLY, "+", "+ de la fuente de 12 V")
-BLOWER_SUPPLY_NEGATIVE = DeviceTerminal(Device.BLOWER_SUPPLY, "−", "− de la fuente de 12 V")
+BLOWER_SUPPLY_POSITIVE = DeviceTerminal(Device.BLOWER_SUPPLY, "+", "+ de la fuente de 24 V")
+BLOWER_SUPPLY_NEGATIVE = DeviceTerminal(Device.BLOWER_SUPPLY, "−", "− de la fuente de 24 V")
 BLOWER_INPUTS = DeviceTerminal(Device.BLOWER, "fases", "fases y Hall del soplador")
-KNOB_PINS = (Hole("f", 25), Hole("f", 26), Hole("f", 27))
-FILTER_INPUT = Hole("a", 9)
-FILTER_OUTPUT = Hole("e", 7)
-BLOWER_KNOB_COMPONENTS = (Component(ComponentKind.POTENTIOMETER, "Potenciómetro 10 kΩ", KNOB_PINS),)
-BLOWER_COMPONENTS = (
-    Component(ComponentKind.RESISTOR_10K, "10 kΩ", (Hole("c", 9), Hole("c", 7))),
-    Component(ComponentKind.CAPACITOR, "10 µF", (Hole("b", 7), Rail("bottom", "-", 7))),
-)
 
 
-def _blower_knob_wires(blower):
+def _blower_wires():
     return (
-        (Hole("j", 25), Rail("top", "+", 25), WireRole.POWER),
-        (Hole("j", 27), Rail("top", "-", 27), WireRole.GROUND),
-        (Hole("j", 26), arduino_analog(blower.knob_channel), WireRole.KNOB),
-    )
-
-
-def _blower_wires(blower):
-    return (
-        (arduino_pin(blower.pwm_pin), FILTER_INPUT, WireRole.BLOWER),
-        (FILTER_OUTPUT, BLOWER_VR, WireRole.BLOWER),
-        (Rail("top", "-", 3), BLOWER_DRIVER_GND, WireRole.GROUND),
         (BLOWER_SUPPLY_POSITIVE, BLOWER_DRIVER_POSITIVE, WireRole.POWER),
         (BLOWER_SUPPLY_NEGATIVE, BLOWER_DRIVER_NEGATIVE, WireRole.GROUND),
         (BLOWER_DRIVER_OUTPUTS, BLOWER_INPUTS, WireRole.BLOWER),
-    )
-
-
-VALVE_KNOB_PINS = (Hole("f", 16), Hole("f", 17), Hole("f", 18))
-VALVE_KNOB_COMPONENTS = (Component(ComponentKind.POTENTIOMETER, "Potenciómetro 10 kΩ de la válvula", VALVE_KNOB_PINS),)
-
-
-def _valve_knob_wires(front_panel):
-    return (
-        (Hole("j", 16), Rail("top", "+", 16), WireRole.POWER),
-        (Hole("j", 18), Rail("top", "-", 18), WireRole.GROUND),
-        (Hole("j", 17), arduino_analog(front_panel.valve_knob_channel), WireRole.VALVE_KNOB),
-    )
-
-
-DISPLAY_GND = DeviceTerminal(Device.DISPLAY, "GND", "GND de la pantalla")
-DISPLAY_VCC = DeviceTerminal(Device.DISPLAY, "VCC", "VCC de la pantalla")
-DISPLAY_SDA = DeviceTerminal(Device.DISPLAY, "SDA", "SDA de la pantalla")
-DISPLAY_SCL = DeviceTerminal(Device.DISPLAY, "SCL", "SCL de la pantalla")
-
-
-def _display_wires():
-    return (
-        (DISPLAY_GND, Rail("bottom", "-", 5), WireRole.GROUND),
-        (DISPLAY_VCC, Rail("bottom", "+", 6), WireRole.POWER),
-        (DISPLAY_SDA, ARDUINO_SDA, WireRole.DISPLAY),
-        (DISPLAY_SCL, ARDUINO_SCL, WireRole.DISPLAY),
     )
 
 
@@ -353,30 +292,19 @@ def wiring_plan(settings):
     encoder = has_encoder(settings)
     hall = settings.pins.hall_connected
     blower = settings.blower.connected
-    blower_knob = has_blower_knob(settings)
-    valve_knob = has_valve_knob(settings)
-    display = settings.front_panel.display_connected
-    breadboard = paddle or valve or hall or blower or display
+    breadboard = paddle or valve or hall
     entries = (
-        *(_rail_wires(paddle or blower or valve_knob) if breadboard else ()),
+        *(_rail_wires(paddle) if breadboard else ()),
         *(_paddle_wires(settings.pins) if paddle else ()),
         *_flow_wires(settings.pins, breadboard),
         *(_motor_wires(settings.valve) if valve else ()),
         *(_encoder_wires(settings.encoder) if encoder else ()),
         *(_hall_wires(settings.pins) if hall else ()),
-        *(_blower_knob_wires(settings.blower) if blower_knob else ()),
-        *(_blower_wires(settings.blower) if blower else ()),
-        *(_valve_knob_wires(settings.front_panel) if valve_knob else ()),
-        *(_display_wires() if display else ()),
+        *(_blower_wires() if blower else ()),
     )
     wires = tuple(Wire(number, start, end, role) for number, (start, end, role) in enumerate(entries, start=1))
     return WiringPlan(
-        (
-            *(COMPONENTS if paddle else ()),
-            *(BLOWER_KNOB_COMPONENTS if blower_knob else ()),
-            *(BLOWER_COMPONENTS if blower else ()),
-            *(VALVE_KNOB_COMPONENTS if valve_knob else ()),
-        ),
+        COMPONENTS if paddle else (),
         wires,
         settings.valve.actuator,
         settings.encoder.kind if encoder else EncoderKind.NONE,
@@ -384,7 +312,4 @@ def wiring_plan(settings):
         breadboard,
         hall,
         blower,
-        valve_knob,
-        display,
-        blower_knob,
     )

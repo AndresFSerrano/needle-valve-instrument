@@ -6,12 +6,11 @@ import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QPushButton, QSplitter, QVBoxLayout, QWidget
 
-from needle_valve_instrument.domain.settings import ChartSettings, FlowChannel, has_blower_knob, has_valve
+from needle_valve_instrument.domain.settings import ChartSettings, FlowChannel, has_valve
 from needle_valve_instrument.domain.valve import opening_percent
 from needle_valve_instrument.ui.formatting import flow_unit_name
 from needle_valve_instrument.ui.theme import (
     ACCENT,
-    BLOWER_COLOR,
     DANGER,
     HALL_COLOR,
     OPENING_COLOR,
@@ -31,7 +30,7 @@ TAKE_LABELS = {True: "Inicio de la toma", False: "Fin de la toma"}
 TAKE_COLORS = {True: ACCENT, False: DANGER}
 PAUSE_TEXTS = {False: "Detener gráfica", True: "Seguir midiendo"}
 OPENING_TEXTS = {False: "Ver apertura", True: "Ocultar apertura"}
-OPENING_TITLES = {False: "Apertura de la válvula", True: "Apertura y soplador"}
+OPENING_TITLE = "Apertura de la válvula"
 AXIS_TEXTS = {False: "Eje Y automático", True: "Eje Y fijo"}
 AXIS_LIMIT = 1e6
 FLOW_SHARE = 3
@@ -72,7 +71,6 @@ class LiveCharts(QWidget):
         self.reference = deque(maxlen=HISTORY)
         self.paddle = deque(maxlen=HISTORY)
         self.hall = deque(maxlen=HISTORY)
-        self.blower = deque(maxlen=HISTORY)
         self.opening = deque(maxlen=HISTORY)
         self.requested = deque(maxlen=HISTORY)
         self.plotted_state = None
@@ -188,15 +186,13 @@ class LiveCharts(QWidget):
         return self.flow_plot
 
     def _build_opening_plot(self):
-        self.opening_plot = _clock_plot(OPENING_TITLES[False])
+        self.opening_plot = _clock_plot(OPENING_TITLE)
         self.opening_plot.setLabel("left", "%")
         self.opening_plot.setLabel("bottom", TIME_LABEL)
         self.opening_plot.setYRange(0, 100)
         self.opening_plot.addLegend(offset=(10, 10))
         self.opening_curve = _live_curve(OPENING_COLOR, "Real")
         self.requested_curve = _live_curve(WARNING, "Pedida")
-        self.blower_curve = _live_curve(BLOWER_COLOR, "Soplador")
-        self.opening_plot.addItem(self.blower_curve)
         self.opening_plot.addItem(self.requested_curve)
         self.opening_plot.addItem(self.opening_curve)
         return self.opening_plot
@@ -248,8 +244,6 @@ class LiveCharts(QWidget):
         self.reference.append(self._value(readings.reference_ml_s, readings.reference_hz, self.reference_in_flow))
         self.paddle.append(self._value(readings.paddle_ml_s, readings.paddle_hz, self.paddle_in_flow))
         self.hall.append(self._value(readings.hall_ml_s, readings.hall_hz, True))
-        blower = readings.blower_percent
-        self.blower.append(NO_VALUE if blower is None else blower)
         self.opening.append(self._opening(update.sample.valve_position))
         self.requested.append(self._opening(self.controller.session.requested_position))
         self.dirty = True
@@ -283,10 +277,8 @@ class LiveCharts(QWidget):
     def _show_opening_plot(self):
         settings = self.controller.settings
         valve = has_valve(settings)
-        blower = has_blower_knob(settings)
-        shown = (valve or blower) and self.showing_opening
-        self.opening_button.setVisible(valve or blower)
-        self.opening_plot.setTitle(OPENING_TITLES[blower])
+        shown = valve and self.showing_opening
+        self.opening_button.setVisible(valve)
         self.opening_plot.setVisible(shown)
         self.flow_plot.getAxis("bottom").showLabel(not shown)
         total = sum(self.splitter.sizes())
@@ -312,11 +304,11 @@ class LiveCharts(QWidget):
     def _settings_changed(self, _settings=None):
         self._show_opening_plot()
         settings = self.controller.settings
-        state = (settings.calibration, settings.pins, settings.blower, settings.units, settings.valve)
+        state = (settings.calibration, settings.pins, settings.units, settings.valve)
         if state == self.plotted_state:
             return
         self.plotted_state = state
-        for series in (self.times, self.reference, self.paddle, self.hall, self.blower, self.opening, self.requested):
+        for series in (self.times, self.reference, self.paddle, self.hall, self.opening, self.requested):
             series.clear()
         self.flow_factor = settings.units.flow_from_ml_s(1.0)
         self._show_units(settings)
@@ -326,7 +318,6 @@ class LiveCharts(QWidget):
         self.paddle_curve.setVisible(paddle)
         self.hall_curve.setVisible(hall)
         self.legend.setVisible(paddle or hall)
-        self.blower_curve.setVisible(has_blower_knob(settings))
         self._redraw()
 
     def _redraw(self):
@@ -339,7 +330,6 @@ class LiveCharts(QWidget):
         self.reference_curve.setData(times, _newest(self.reference, points))
         self.paddle_curve.setData(times, _newest(self.paddle, points))
         self.hall_curve.setData(times, _newest(self.hall, points))
-        self.blower_curve.setData(times, _newest(self.blower, points))
         self.opening_curve.setData(times, _newest(self.opening, points))
         self.requested_curve.setData(times, _newest(self.requested, points))
 

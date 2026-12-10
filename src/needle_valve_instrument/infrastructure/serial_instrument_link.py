@@ -9,11 +9,9 @@ from needle_valve_instrument.domain.settings import (
     ActuatorKind,
     EncoderKind,
     FlowChannel,
-    has_blower_knob,
     has_encoder,
     has_home_switch,
     has_valve,
-    has_valve_knob,
 )
 from needle_valve_instrument.domain.valve import (
     closing_direction,
@@ -67,18 +65,7 @@ def configuration_line(settings):
 
 def panel_line(settings):
     pins = settings.pins
-    blower = settings.blower
-    panel = settings.front_panel
-    valve_knob = has_valve_knob(settings)
-    values = [
-        pins.hall if pins.hall_connected else ABSENT,
-        blower.pwm_pin if blower.connected else ABSENT,
-        blower.knob_channel if has_blower_knob(settings) else ABSENT,
-        panel.valve_knob_channel if valve_knob else ABSENT,
-        1 if panel.display_connected else 0,
-        1 if has_blower_knob(settings) and blower.knob_inverted else 0,
-        1 if valve_knob and panel.valve_knob_inverted else 0,
-    ]
+    values = [pins.hall if pins.hall_connected else ABSENT, ABSENT, ABSENT, ABSENT, 0, 0, 0]
     return "PNL " + " ".join(str(value) for value in values)
 
 
@@ -120,7 +107,7 @@ def parse_sample_line(line, settings):
     t_ms, beam, threshold, paddle, reference, steps, state, counts, switch, _homing = values[:LEGACY_SAMPLE_FIELDS]
     hall, duty = values[LEGACY_SAMPLE_FIELDS:] or (0, ABSENT)
     hall_pulses = hall if settings.pins.hall_connected else 0
-    blower = blower_percent(duty) if settings.blower.connected else None
+    blower = blower_percent(duty)
     encoder_counts = None if settings.encoder.kind is EncoderKind.NONE else counts
     if state == STATE_WITHOUT_VALVE:
         return Sample(

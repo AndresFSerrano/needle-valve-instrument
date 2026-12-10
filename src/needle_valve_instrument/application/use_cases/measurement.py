@@ -22,7 +22,6 @@ def live_readings(update, settings):
         encoder,
         lost_turns(sample, settings),
         update.rates.hall_hz,
-        sample.blower_percent,
         flow_ml_s(update.rates.hall_hz, calibration.hall_or_nominal),
     )
 

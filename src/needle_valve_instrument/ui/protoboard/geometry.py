@@ -100,13 +100,6 @@ BLOWER_CENTER = QPointF(-82.0, 282.0)
 BLOWER_INPUT = QPointF(-82.0, 214.0)
 BLOWER_SUPPLY_RECT = QRectF(-290.0, 250.0, 130.0, 84.0)
 BLOWER_SUPPLY_TERMINALS = {"+": QPointF(-268.0, 250.0), "−": QPointF(-238.0, 250.0)}
-DISPLAY_RECT = QRectF(-280.0, 458.0, 214.0, 100.0)
-DISPLAY_PINS = {
-    "GND": QPointF(-48.0, 474.0),
-    "VCC": QPointF(-48.0, 496.0),
-    "SDA": QPointF(-48.0, 518.0),
-    "SCL": QPointF(-48.0, 540.0),
-}
 DRIVER_PINS = {ActuatorKind.STEP_DIR: STEP_DIR_PINS, ActuatorKind.FOUR_PHASE: FOUR_PHASE_PINS}
 
 
@@ -167,8 +160,6 @@ def _device_point(terminal, actuator):
         return BLOWER_SUPPLY_TERMINALS[terminal.name]
     if terminal.device is Device.BLOWER:
         return BLOWER_INPUT
-    if terminal.device is Device.DISPLAY:
-        return DISPLAY_PINS[terminal.name]
     if terminal.name == DRIVER_OUTPUTS:
         return DRIVER_OUTPUT
     return driver_pin_point(terminal.name, actuator)

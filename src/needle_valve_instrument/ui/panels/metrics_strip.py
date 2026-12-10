@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
-from needle_valve_instrument.domain.settings import FlowChannel, has_blower_knob, has_encoder, has_valve
+from needle_valve_instrument.domain.settings import FlowChannel, has_encoder, has_valve
 from needle_valve_instrument.ui.formatting import decimal, flow_text, opening_text
 from needle_valve_instrument.ui.widgets import MetricCard
 
@@ -18,7 +18,6 @@ class MetricsStrip(QWidget):
         self.reference = MetricCard("YF-S401")
         self.paddle = MetricCard("Paletas")
         self.hall = MetricCard("YF-S201")
-        self.blower = MetricCard("Soplador")
         self.difference = MetricCard("Diferencia")
         self.position = MetricCard("Apertura")
         self.motor = MetricCard("Motor")
@@ -34,7 +33,6 @@ class MetricsStrip(QWidget):
             self.position,
             self.motor,
             self.encoder,
-            self.blower,
         )
         for card in self.cards:
             layout.addWidget(card, 1)
@@ -47,7 +45,6 @@ class MetricsStrip(QWidget):
         for card in (self.paddle, self.difference):
             card.setVisible(paddle)
         self.hall.setVisible(settings.pins.hall_connected)
-        self.blower.setVisible(has_blower_knob(settings))
         valve = has_valve(settings)
         self.position.setVisible(valve)
         self.motor.setVisible(valve)
@@ -64,7 +61,6 @@ class MetricsStrip(QWidget):
         self.reference.show_value(*flow_text(readings.reference_hz, reference, units))
         self.paddle.show_value(*flow_text(readings.paddle_hz, paddle, units))
         self.hall.show_value(*flow_text(readings.hall_hz, calibration.hall_or_nominal, units))
-        self.blower.show_value(_optional(readings.blower_percent, 0), "%")
         self.difference.show_value(_optional(readings.difference_percent, 1), "%")
         self.position.show_value(
             opening_text(self.controller.session.valve_position, settings.valve, update.sample.homing)

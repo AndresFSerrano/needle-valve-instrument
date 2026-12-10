@@ -19,8 +19,6 @@ from needle_valve_instrument.ui.protoboard.geometry import (
     DIGITAL_EXTRA_X,
     DIGITAL_HEADER_Y,
     DIGITAL_X,
-    DISPLAY_PINS,
-    DISPLAY_RECT,
     DRIVER_OUTPUT,
     DRIVER_RECT,
     ENCODER_PINS,
@@ -667,66 +665,6 @@ def draw_supply(painter):
 KNOB_SWEEP_DEGREES = 270.0
 
 
-def _knob_tip(knob, percent, length):
-    degrees = -KNOB_SWEEP_DEGREES / 2 + KNOB_SWEEP_DEGREES * (percent or 0.0) / 100
-    radians = math.radians(degrees)
-    return QPointF(knob.x() + length * math.sin(radians), knob.y() - length * math.cos(radians))
-
-
-def draw_potentiometer(painter, first_column, percent=None):
-    left = column_x(first_column)
-    right = column_x(first_column + 2)
-    for x in (left, column_x(first_column + 1), right):
-        _box(painter, QRectF(x - 2.5, ROW_Y["f"] - 4, 5, 10), METAL, None, 1)
-    rect = QRectF(left - 13, ROW_Y["f"] + 2, right - left + 26, 30)
-    _shadow(painter, rect, 3)
-    painter.setPen(QPen(QColor("#0f1012"), 1))
-    painter.setBrush(_vertical_gradient(rect, "#3a3d42", "#1f2125"))
-    painter.drawRoundedRect(rect, 3, 3)
-    knob = QPointF(rect.right() - 15, rect.center().y())
-    painter.setPen(QPen(QColor("#6d737b"), 1))
-    painter.setBrush(QColor(METAL))
-    painter.drawEllipse(knob, 10, 10)
-    painter.setPen(QPen(QColor(MARKER), 2))
-    tip = QPointF(knob.x(), knob.y() - 9) if percent is None else _knob_tip(knob, percent, 9)
-    painter.drawLine(knob, tip)
-    label = QRectF(rect.left() + 2, rect.top(), rect.width() - 28, rect.height())
-    _text(painter, label, "10 k", 11, "#ffffff", bold=True)
-    if percent is not None:
-        _draw_reading_pill(painter, QPointF(rect.center().x(), rect.bottom() + 11), f"{percent:.0f} %")
-
-
-def _draw_reading_pill(painter, center, text):
-    pill = QRectF(center.x() - 22, center.y() - 8, 44, 16)
-    painter.setPen(QPen(QColor("#0f1012"), 1))
-    painter.setBrush(_vertical_gradient(pill, "#3a3d42", "#1f2125"))
-    painter.drawRoundedRect(pill, 8, 8)
-    _text(painter, pill, text, 11, "#ffffff", bold=True)
-
-
-def draw_filter(painter):
-    start = QPointF(column_x(9), ROW_Y["c"])
-    end = QPointF(column_x(7), ROW_Y["c"])
-    draw_resistor(painter, start, end, BANDS_10K, "", 26.0)
-    label = QRectF(column_x(7), ROW_Y["d"] - 10, column_x(9) - column_x(7), 16)
-    _text(painter, label, "10 kΩ", 11, INK, bold=True)
-    _draw_capacitor(painter, QPointF(column_x(7), ROW_Y["b"]), QPointF(column_x(7), RAIL_Y[("bottom", "-")]))
-
-
-def _draw_capacitor(painter, top, bottom):
-    painter.setPen(QPen(QColor("#9aa0a8"), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    painter.drawLine(top, bottom)
-    body = QRectF(top.x() - 9, top.y() + 8, 18, 30)
-    painter.setPen(QPen(QColor("#0d1a3a"), 1))
-    painter.setBrush(_vertical_gradient(body, "#2c4fa3", "#1a3270"))
-    painter.drawRoundedRect(body, 4, 4)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#c9d3ea"))
-    painter.drawRect(QRectF(body.left() + 2, body.bottom() - 9, body.width() - 4, 5))
-    align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-    _text(painter, QRectF(body.left() - 50, body.top() - 2, 46, 16), "10 µF", 11, INK, align, True)
-
-
 def draw_blower_driver(painter):
     rect = BLOWER_DRIVER_RECT
     _shadow(painter, rect, 6)
@@ -793,32 +731,10 @@ def draw_blower_supply(painter):
     painter.setBrush(_vertical_gradient(rect, "#3b3f45", "#1c1e22"))
     painter.drawRoundedRect(rect, 6, 6)
     label = QRectF(rect.left(), rect.top() + 48, rect.width(), 28)
-    _text(painter, label, "Fuente 12 V", 13, "#ffffff", bold=True)
+    _text(painter, label, "Fuente 24 V", 13, "#ffffff", bold=True)
     for name, point in BLOWER_SUPPLY_TERMINALS.items():
         color = RED if name == "+" else "#111214"
         painter.setPen(QPen(QColor("#b8bec6"), 1.4))
         painter.setBrush(QColor(color))
         painter.drawEllipse(QPointF(point.x(), point.y() + 28), 10, 10)
         _text(painter, QRectF(point.x() - 10, point.y() + 18, 20, 20), name, 14, "#ffffff", bold=True)
-
-
-def draw_display(painter):
-    rect = DISPLAY_RECT
-    _shadow(painter, rect, 5)
-    painter.setPen(QPen(QColor("#0d4d2a"), 1.2))
-    painter.setBrush(_vertical_gradient(rect, "#1f8a4c", "#156a39"))
-    painter.drawRoundedRect(rect, 5, 5)
-    bezel = QRectF(rect.left() + 12, rect.top() + 14, rect.width() - 60, rect.height() - 28)
-    _box(painter, bezel, BLACK, None, 3)
-    screen = bezel.adjusted(6, 6, -6, -6)
-    _box(painter, screen, "#3d6fd6", "#2a55b0", 2)
-    font = QFont("Menlo")
-    font.setPixelSize(13)
-    font.setBold(True)
-    painter.setFont(font)
-    painter.setPen(QColor("#eef4ff"))
-    painter.drawText(screen, Qt.AlignmentFlag.AlignCenter, "Pantalla\n16x2")
-    align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-    for name, point in DISPLAY_PINS.items():
-        _box(painter, QRectF(rect.right() - 2, point.y() - 3, point.x() - rect.right() + 2, 6), GOLD, None, 1)
-        _text(painter, QRectF(rect.right() - 44, point.y() - 8, 38, 16), name, 9, "#ffffff", align, True)
