@@ -125,11 +125,13 @@ Texto a 115200 baudios, una orden por línea. Al abrir el puerto la aplicación 
 | `ZER` | Fija el cero del motor y del encoder |
 | `LIM <recorrido> <tramo>` | Da los pasos del 0 % al 100 % y el tramo junto a cada tope que se recorre con una sola bobina; la aplicación lo manda tras `READY` |
 | `HOM <pasos> <sin cuentas> <retroceso>` | Abre `<retroceso>` pasos con fuerza normal y luego cierra como mucho `<pasos>` con menos fuerza hasta que el final de carrera se cierre o el encoder, después de contar al menos una vez, no cuente en `<sin cuentas>` pasos, y ahí fija el cero |
+| `PNL <hall> <pwm> <perilla> <perilla válvula> <pantalla> <inv> <inv válvula>` | Configura el YF-S201; la aplicación manda −1 y 0 en los demás campos porque el montaje no usa pantalla, perillas ni PWM del soplador |
+| `CAL <hall> <paletas> <yf>` | Da los pulsos por litro de cada canal, que la placa guarda en la EEPROM |
 | `RST` | Pone en cero los contadores de pulsos |
 
 En `CFG`, `<motor>` es 0 sin motor, 1 para STEP/DIR y 2 para 4 fases. `<encoder>` es 0 sin encoder, 1 de cuadratura y 2 de un canal. El de un canal usa solo `<a>`, cuenta un flanco por diente y toma el sentido del motor. `<final>` es 1 si hay final de carrera, entre `<pin final>` y GND, y `<cierre>` es el signo de los pasos que cierran la válvula (−1, o 1 con el giro invertido).
 
-La placa responde cada 10 ms con `S <t_ms> <a0> <a1> <paletas> <yf> <pasos> <estado> <encoder> <final> <cero>`, donde `<final>` es el final de carrera (0 sin él, 1 abierto, 2 cerrado) y `<cero>` el estado de la búsqueda del cero. El motor avanza sin bloquear el programa, así que las lecturas siguen llegando mientras gira.
+La placa responde cada 10 ms con `S <t_ms> <a0> <a1> <paletas> <yf> <pasos> <estado> <encoder> <final> <cero> <hall> <pwm>`, donde `<hall>` son los pulsos del YF-S201, `<final>` es el final de carrera (0 sin él, 1 abierto, 2 cerrado) y `<cero>` el estado de la búsqueda del cero. El motor avanza sin bloquear el programa, así que las lecturas siguen llegando mientras gira.
 
 ## Estructura
 
@@ -142,6 +144,7 @@ src/needle_valve_instrument/
   infrastructure/      puerto serie, simulador, archivos y arduino-cli
   ui/                  interfaz en PySide6 y PyQtGraph
 tests/                 pruebas automáticas
+ensayos/               datos, gráficas y scripts de las pruebas con el montaje
 ```
 
 Otra placa, motor o sensor se agrega como un adaptador nuevo, sin cambiar la lógica. La presión queda definida como el puerto `PressureSensor`.
